@@ -1,11 +1,10 @@
-// conventions: >300 lines — one walk over one cursor; split when next touched
-
-// What JSX is written out as. A function that gives an Element tells a Ui
-// what it shows, in order. The Ui follows along in what the host already has
-// and writes down only what is new: there is no tree to build and compare.
+// What JSX is written out as. A function that gives an Element tells a Ui what
+// it shows, in order. The Ui follows along in what the host has already and
+// writes down only what is new: no tree is built and compared.
 
 import { Event } from 'std/event'
-import { Node, arrange } from 'std/order'
+import { Kept } from 'std/kept'
+import { NONE, Node, Place, arrange, copy, drop, find } from 'std/order'
 import { Patch } from 'std/patch'
 
 export type Element = {}
@@ -16,21 +15,7 @@ const NEWS = 1
 const ELSEWHERE = 2
 const HEARD = 3
 
-const NONE = usize.MAX
 const KEYED: u64 = 1 << 63
-
-// Where in what the host has the next element is looked for.
-type Place = {
-  // The one it has next, and where the ones it has here end.
-  at: usize = 0,
-  stop: usize = 0,
-  // The first of those `passed` over here.
-  from: usize = 0,
-  // The key of the next element, mixed.
-  scope: u64 = 0,
-  // Whether one now comes after one it came before.
-  moved: bool = false,
-}
 
 type Level = { node: usize, fresh: bool, around: Place }
 
@@ -57,6 +42,7 @@ export class Ui {
   inputs: u64 = 0
   // The element an event is for, while its handler is looked for.
   asked: usize = NONE
+  kept: Kept
 
   begin() {
     this.next.clear()
@@ -82,6 +68,7 @@ export class Ui {
     const before = move this.nodes
     this.nodes = move this.next
     this.next = move before
+    this.kept.sweep(this.nodes)
   }
 
   // What the host has to hear. Empty when nothing changed.
@@ -89,9 +76,10 @@ export class Ui {
     return this.patch.out
   }
 
-  // The host has nothing, or has lost track: what comes next is all of it.
+  // The host has lost track: what comes next is all of it.
   forget() {
     this.nodes.clear()
+    this.kept.wakes.forget()
     this.patch.clear()
     this.here = {}
     this.patch.fresh = true
@@ -105,18 +93,45 @@ export class Ui {
     for (mut [i, node] of this.next.entries()) node.rank = u32(i) * 2
   }
 
-  // Whether something shown now is to hear of this. Showing it all again then
-  // runs the handler, and changes nothing the host has.
+  // Whether something is to hear of this: showing it all again then runs it.
   listen(event: Event): bool {
     for (const [i, node] of this.nodes.entries()) {
       if (node.id == event.node) {
+        if (event.type == 'change') {
+          if (!this.kept.fields.typed(event.node, event.value, event.over)) return false
+          this.doubt(i)
+        }
         this.begin()
         this.event = event
         this.asked = i
         return true
       }
     }
+    this.kept.wakes.every(event.node, null)
+    this.kept.wakes.file(event.node, null)
     return false
+  }
+
+  // The app may leave the text in a field as it was, and the host has another
+  // by now: whatever is around the field is looked at, and the field is news.
+  private doubt(field: usize) {
+    for (mut node of this.nodes[:field]) if (node.end > field) node.inputs = 0
+    this.nodes[field].sum = this.nodes[field].sum ^ 1
+  }
+
+  // What goes in the field being written.
+  value(text: string | null) {
+    if (text == null) return
+    this.patch.string(',"value":', text)
+    this.kept.fields.write(this.patch.id, text, mut this.patch)
+  }
+
+  every(millis: f32 | null) {
+    this.kept.wakes.every(this.patch.id, millis)
+  }
+
+  file(file: i32 | null) {
+    this.kept.wakes.file(this.patch.id, file)
   }
 
   keyed(sum: u64): u64 {
@@ -137,7 +152,7 @@ export class Ui {
         return true
       }
       if (inputs == before && inputs != 0) {
-        if (!this.still) this.carry(at, end)
+        if (!this.still) copy(this.nodes, at, end, mut this.next)
         this.here.at = end
         return true
       }
@@ -148,13 +163,6 @@ export class Ui {
     }
     this.inputs = inputs
     return false
-  }
-
-  private carry(at: usize, end: usize) {
-    const here = this.next.length
-    this.next.append(this.nodes[at:end])
-    for (mut node of this.next[here:]) node.end = node.end - at + here
-    this.next[here].rank = u32(at) * 2
   }
 
   open(site: u64, sum: u64): u8 {
@@ -208,7 +216,7 @@ export class Ui {
   private closes() {
     if (this.asked != NONE) return
     if (this.still) this.part()
-    this.drop()
+    drop(this.nodes, mut this.here, mut this.passed, mut this.patch)
     const { node, fresh, around } = this.levels.pop()!
     if (this.here.moved) arrange(this.next, node, mut this.patch)
     this.next[node].end = this.next.length
@@ -225,7 +233,7 @@ export class Ui {
       this.here.at = this.nodes[was].end
     } else {
       if (this.still) this.part()
-      was = this.find(name)
+      was = find(this.nodes, mut this.here, mut this.passed, name)
       if (was == NONE) {
         this.insert(name, sum)
         return [NONE, NEWS]
@@ -258,45 +266,6 @@ export class Ui {
     this.next.push({ name, sum, inputs, id, end: this.next.length + 1, rank })
     this.inputs = 0
     this.ids += 1
-  }
-
-  // Not the next one the host has here, but maybe one before or after it.
-  private find(name: u64): usize {
-    for (const i of this.here.from..this.passed.length) {
-      const was = this.passed[i]
-      if (was != NONE && this.nodes[was].name == name) {
-        this.passed[i] = NONE
-        this.here.moved = true
-        return was
-      }
-    }
-    let ahead = this.here.at
-    while (ahead < this.here.stop) {
-      const end = this.nodes[ahead].end
-      if (this.nodes[ahead].name == name) {
-        while (this.here.at < ahead) {
-          this.passed.push(this.here.at)
-          this.here.at = this.nodes[this.here.at].end
-        }
-        this.here.at = end
-        return ahead
-      }
-      ahead = end
-    }
-    return NONE
-  }
-
-  // What the host still has in here and is no longer shown.
-  private drop() {
-    while (this.here.at < this.here.stop) {
-      this.passed.push(this.here.at)
-      this.here.at = this.nodes[this.here.at].end
-    }
-    for (const i of this.here.from..this.passed.length) {
-      const was = this.passed[i]
-      if (was != NONE) this.patch.remove(this.nodes[was].id)
-    }
-    this.passed.truncate(this.here.from)
   }
 
   // The way to the element an event is for, past all that is not around it.

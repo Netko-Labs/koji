@@ -1,0 +1,72 @@
+// What each field holds, as far as the app can tell. A field has two writers,
+// who types and who sets its `value`, and what each writes can cross. So each
+// says which text it wrote over, and none is lost: "Two writers" in
+// `docs/metal.md` of mirin's.
+
+import { Patch } from 'std/patch'
+
+type Field = {
+  id: u32,
+  // What it holds, and what the app last said it does.
+  text: string,
+  value: string,
+  // The hash of the text that `value` was set over.
+  over: u32 | null = null,
+  // How often the app has said the same again, over something else.
+  revision: u32 = 0,
+}
+
+export class Fields {
+  // Whether the host does its half: its first line says so.
+  rebases: bool = false
+  all: Field[]
+
+  // The app shows the field `id` with `value` in it.
+  write(id: u32, value: string, mut patch: Patch) {
+    for (mut field of this.all) {
+      if (field.id != id) continue
+      if (field.value != value || field.text != value) {
+        field.over = textHash(field.text)
+        if (field.value == value) field.revision += 1
+        field.text = value.clone()
+        field.value = value.clone()
+      }
+      if (this.rebases) patch.number(',"baseHash":', field.over)
+      if (field.revision > 0) patch.number(',"revision":', field.revision)
+      return
+    }
+    this.all.push({ id, text: value.clone(), value: value.clone() })
+  }
+
+  // Somebody typed. False when it was over a text the app has replaced since:
+  // the host does it again over the new one, and says so.
+  typed(id: u32, text: string, over: u32 | null): bool {
+    for (mut field of this.all) {
+      if (field.id != id) continue
+      if (over != null && over != textHash(field.text)) return false
+      field.text = text.clone()
+    }
+    return true
+  }
+}
+
+// FNV-1a over what the text is in UTF-16, as the host counts.
+export function textHash(text: string): u32 {
+  let hash: u32 = 0x811c9dc5
+  let code: u32 = 0
+  const bytes = text.bytes()
+  for (const [i, byte] of bytes.entries()) {
+    code = byte < 0x80 ? u32(byte) : byte < 0xc0 ? code << 6 | u32(byte & 63) : u32(byte & (byte < 0xe0 ? 31 : byte < 0xf0 ? 15 : 7))
+    if (i + 1 < bytes.length && bytes[i + 1] & 0xc0 == 0x80) continue
+    if (code > 0xffff) {
+      hash = unit(hash, 0xd800 + (code - 0x10000 >> 10))
+      code = 0xdc00 + (code & 0x3ff)
+    }
+    hash = unit(hash, code)
+  }
+  return hash
+}
+
+function unit(hash: u32, unit: u32): u32 {
+  return u32.wrap(u64(hash ^ unit) * 0x01000193)
+}

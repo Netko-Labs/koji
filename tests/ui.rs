@@ -53,3 +53,11 @@ fn an_app_outlives_its_host() {
     assert!(run.ok, "{}", run.err);
     assert_eq!(run.out, "ended\n");
 }
+
+/// Its host says nothing at all for a while, and it goes on without.
+#[test]
+fn timers_and_files_wake_an_app() {
+    let run = koji(&["run", "tests/ui/wakes.koji"]);
+    assert!(run.ok, "{}", run.err);
+    assert_eq!(run.out, "read: from tick 3\nit ticked until the end\n");
+}

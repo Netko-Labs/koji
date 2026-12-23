@@ -1,0 +1,33 @@
+// What comes down a pipe or a socket, a line at a time.
+
+extern function read(file: i32, mut into: u8[], size: usize): isize
+
+const CHUNK = 65536
+const NEWLINE: u8 = 10
+
+export class Lines {
+  file: i32 = -1
+  heard: u8[]
+  chunk: u8[]
+
+  // The lines that have ended since, waiting for more to come only if nothing
+  // has. Null once there never will be.
+  more(): string[] | null {
+    this.chunk.resize(CHUNK, 0)
+    const size = read(this.file, mut this.chunk, CHUNK)
+    if (size <= 0) return null
+    const fresh = this.heard.length
+    this.heard.append(this.chunk[:usize(size)])
+    let start: usize = 0
+    let lines: string[] = []
+    for (const at of fresh..this.heard.length) {
+      if (this.heard[at] == NEWLINE) {
+        const line = this.heard[start:at]
+        if (isText(line)) lines.push(__text(line).clone())
+        start = at + 1
+      }
+    }
+    if (start > 0) this.heard = this.heard[start:].clone()
+    return lines
+  }
+}

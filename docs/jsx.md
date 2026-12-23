@@ -57,7 +57,46 @@ It needs mirin's `mirin-metal-host` on the `PATH`: the program that draws.
 - **Text goes in `<text>`**, and an element stays where it is written: to name one,
   write a function.
 - What is shown hangs on the app alone. A `now()` in a `render` is not looked at
-  again when time passes.
+  again when time passes: that is what `onTick` is for.
+- **A field shows what the app says.** `onChange={text => this.name = text.trim()}`
+  is enough: what the app does not take leaves the field too.
+
+## Timers, and files
+
+A timer is written on an element, and is there as long as that is. Nothing to
+start, and nothing to clear.
+
+```koji
+import { Element } from 'std/ui'
+
+class Egg {
+  left: u32 = 180
+  on: bool
+
+  render(): Element {
+    return (
+      <view
+        every={this.on ? 1000 : null}
+        onTick={() => this.tick()}
+        onPress={() => this.on = !this.on && this.left > 0}
+      >
+        <text tabular>{this.left / 60}:{`${this.left % 60}`.padStart(2, '0')}</text>
+      </view>
+    )
+  }
+
+  private tick() {
+    this.left -= 1
+    this.on = this.left > 0
+  }
+}
+```
+
+- `every` is in milliseconds, and keeps its beat however long a tick takes. Beats
+  that were slept through are not made up for. `null` and `0` are never.
+- `file={pipe} onReady={() => …}` is the same for a pipe, a socket or anything else
+  that is read: `onReady` runs whenever there is more. Read it there, `Lines` from
+  `std/lines` does it a line at a time, or it runs again at once.
 
 ## What it is written out as
 
@@ -80,6 +119,9 @@ function Button(text: string, mut onPress: [] | null, mut ui: Ui) {
 - An event is answered by showing the app again up to the element it is for, past
   everything that is not around it, and running the handler there. So a handler is
   never kept, and never old.
+- What is typed while the app writes in the same field is not lost: each says which
+  text it wrote over, and the host types it again over the new one ("Two writers"
+  in mirin's `docs/metal.md`).
 - Rows that changed places move as little as it takes: the longest run still in
   order stays.
 
@@ -112,9 +154,7 @@ bun packages/mirin-metal/bench/driver.tsx --stress   # in mirin
 
 ## Not there yet
 
-- An app wakes when the host says something happened. No timers, no network.
+- No network of its own. A socket of yours can go in `file`.
 - `<view>`, `<text>`, `<input>`, `<svg>` and `<image>`. No long lists that draw only
   what is seen, no grids, no drag and drop, nothing for screen readers.
 - `onPress`, `onHover`, `onContextMenu`, `onChange`, `onSubmit` and `onKey`.
-- A field whose text the app rewrites while somebody types can lose a letter: mirin's
-  driver says which text it answers, and Koji does not.

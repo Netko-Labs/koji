@@ -1,14 +1,14 @@
 // A window of mirin's: its host is a program of its own that draws what it is
 // told and says what happened, over a pipe each way.
 
-import { hear, show, Ui } from 'std/ui'
 import { readEvent } from 'std/event'
+import { Lines } from 'std/lines'
+import { hear, show, Ui } from 'std/ui'
 
 extern function pipe(mut ends: i32[]): i32
 extern function fork(): i32
 extern function dup2(from: i32, to: i32): i32
 extern function close(file: i32): i32
-extern function read(file: i32, mut into: u8[], size: usize): isize
 extern function write(file: i32, from: u8[], size: usize): isize
 extern function execvp(program: u8[], words: usize[]): i32
 extern function strdup(text: u8[]): usize
@@ -17,21 +17,16 @@ extern function waitpid(process: i32, mut status: i32, options: i32): i32
 extern function _exit(code: i32)
 extern function signal(number: i32, how: usize): usize
 
-const CHUNK = 65536
-const NEWLINE: u8 = 10
 const SIGPIPE: i32 = 13
 const IGNORED: usize = 1
 
 class Host {
   process: i32 = 0
-  from: i32 = 0
   to: i32 = 0
-  heard: u8[]
-  chunk: u8[]
+  heard: Lines
 
   static start(program: string): Host {
     let host = new Host()
-    host.chunk.resize(CHUNK, 0)
     let down: i32[] = [0, 0]
     let up: i32[] = [0, 0]
     if (pipe(mut down) != 0 || pipe(mut up) != 0) panic('no pipe to the host')
@@ -51,11 +46,11 @@ class Host {
     close(down[0])
     close(up[1])
     host.to = down[1]
-    host.from = up[0]
+    host.heard.file = up[0]
     return host
   }
 
-  // It fails only once the host is gone, and `lines` says that next.
+  // It fails only once the host is gone, and then there is nothing more to hear.
   send(text: string) {
     const bytes = text.bytes()
     let from: usize = 0
@@ -63,29 +58,6 @@ class Host {
       const size = write(this.to, bytes[from:], bytes.length - from)
       if (size <= 0) return
       from += usize(size)
-    }
-  }
-
-  // The lines that came, once there is one. Null when the host is gone.
-  lines(): string[] | null {
-    while (true) {
-      const size = read(this.from, mut this.chunk, CHUNK)
-      if (size <= 0) return null
-      const fresh = this.heard.length
-      this.heard.append(this.chunk[:usize(size)])
-      let start: usize = 0
-      let lines: string[] = []
-      for (const at of fresh..this.heard.length) {
-        if (this.heard[at] == NEWLINE) {
-          const line = this.heard[start:at]
-          if (isText(line)) lines.push(__text(line).clone())
-          start = at + 1
-        }
-      }
-      if (start > 0) {
-        this.heard = this.heard[start:].clone()
-        return lines
-      }
     }
   }
 
@@ -117,9 +89,18 @@ export function run<App>(
   let window = Host.start(host)
   show(mut shown, mut ui)
   window.send(ui.sent())
-  while (const lines = window.lines()) {
+  while (true) {
+    const heard = ui.kept.wakes.sleep([window.heard.file])
+    while (const event = ui.kept.wakes.next()) {
+      hear(mut shown, mut ui, event)
+      window.send(ui.sent())
+    }
+    if (!heard[0]) continue
+    const lines = window.heard.more()
+    if (lines == null) break
     for (const line of lines) {
       const event = readEvent(line)
+      if (event.type == 'protocol') ui.kept.fields.rebases = event.rebase
       if (event.type == 'resync') {
         ui.forget()
         show(mut shown, mut ui)

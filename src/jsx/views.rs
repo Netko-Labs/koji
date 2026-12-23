@@ -14,6 +14,10 @@ const NEWS: u64 = 1;
 const ELSEWHERE: u64 = 2;
 const HEARD: u64 = 3;
 
+/// What wakes the app without the host, and how often or by what. The host is
+/// told of neither.
+const WAKES: [(&str, &str); 2] = [("onTick", "every"), ("onReady", "file")];
+
 /// What an element says, as far as only running it can tell.
 #[derive(Default)]
 struct Said {
@@ -62,14 +66,29 @@ impl Lower {
                 return fail(line.0, format!("`{prop}` is here twice"));
             }
             if is_handler(&prop) {
-                head.push_str(&format!("{}:true,", json(&prop)));
+                if WAKES.iter().all(|(on, _)| *on != prop) {
+                    head.push_str(&format!("{}:true,", json(&prop)));
+                }
                 heard.push(self.heard(&prop, tags::hands_over(ty), value)?);
+            } else if WAKES.iter().any(|(_, by)| *by == prop)
+                || (&*name, &*prop) == ("input", "value")
+            {
+                let p = self.keep(ty.clone(), value, &mut said, out);
+                let line = line.stmt(StmtKind::Expr(line.ui(&prop, vec![line.name(p)])));
+                said.write.push(line);
             } else if let Some(value) = literal(ty, &value) {
                 head.push_str(&format!("{}:{value},", json(&prop)));
             } else if value.kind != ExprKind::Null {
                 self.prop(&prop, ty, value, &mut said, out)?;
             }
             seen.push(prop);
+        }
+        for (on, by) in WAKES {
+            let has = |prop| seen.iter().any(|known| known == prop);
+            if has(on) != has(by) {
+                let (this, that) = if has(on) { (on, by) } else { (by, on) };
+                return fail(at.0, format!("`{this}` is nothing without `{that}`"));
+            }
         }
         head.push_str("\"id\":\"");
         said.write.insert(0, at.stmt(StmtKind::Expr(at.patch("head", vec![at.text(head)]))));
@@ -139,11 +158,18 @@ impl Lower {
             }
             _ => ("string", Ty::Str),
         };
+        let name = self.keep(ty, value, said, out);
+        said.say(at, method, vec![at.text(format!(",{}:", json(prop))), at.name(name)]);
+        Ok(())
+    }
+
+    /// A value, under a name, and part of the sum.
+    fn keep(&mut self, ty: Ty, value: Expr, said: &mut Said, out: &mut Vec<Stmt>) -> String {
+        let at = At(value.line);
         let name = self.fresh("p");
         out.push(at.keep(&name, Some(Ty::Option(ty.boxed())), value));
         said.mix(at, &name);
-        said.say(at, method, vec![at.text(format!(",{}:", json(prop))), at.name(name)]);
-        Ok(())
+        name
     }
 
     fn either(

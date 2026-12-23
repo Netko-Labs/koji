@@ -310,7 +310,7 @@ test 'columns' {
 
 `import { a, b as c } from './other'` reaches what another file marks `export`.
 Arrays, text, `Map`, `Set` and mathematics are there without asking. The rest of
-the library is imported: `std/fs` and `std/time`.
+the library is imported: `std/fs`, `std/time` and `std/lines`.
 
 ```koji
 import { readText } from 'std/fs'

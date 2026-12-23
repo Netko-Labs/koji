@@ -30,6 +30,10 @@ const IMPORTED: &[(&str, &str)] = &[
     ("std/order", include_str!("../std/order.koji")),
     ("std/patch", include_str!("../std/patch.koji")),
     ("std/event", include_str!("../std/event.koji")),
+    ("std/fields", include_str!("../std/fields.koji")),
+    ("std/kept", include_str!("../std/kept.koji")),
+    ("std/wakes", include_str!("../std/wakes.koji")),
+    ("std/lines", include_str!("../std/lines.koji")),
     ("std/test", include_str!("../std/test.koji")),
 ];
 

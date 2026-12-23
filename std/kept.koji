@@ -1,0 +1,27 @@
+// What outlives one look at the app, though it is written on an element: what
+// a field holds, when a timer is due, which files are waited for.
+
+import { Fields } from 'std/fields'
+import { Node } from 'std/order'
+import { Wakes } from 'std/wakes'
+
+export class Kept {
+  fields: Fields
+  wakes: Wakes
+  // How many there may be before the ones whose element is gone go too.
+  room: usize = 32
+
+  count(): usize {
+    return this.fields.all.length + this.wakes.timers.length + this.wakes.files.length
+  }
+
+  sweep(nodes: Node[]) {
+    if (this.count() <= this.room) return
+    let shown = new Set<u32>()
+    for (const node of nodes) shown.add(node.id)
+    this.fields.all = [f.clone() for f of this.fields.all if shown.has(f.id)]
+    this.wakes.timers = [t for t of this.wakes.timers if shown.has(t.id)]
+    this.wakes.files = [f for f of this.wakes.files if shown.has(f.id)]
+    this.room = this.count() * 2 + 32
+  }
+}

@@ -1,4 +1,5 @@
-// The tree as the host has it, and how to bring what is in it in order.
+// The tree as the host has it, how to find an element in it, and how to bring
+// what is in it in order.
 
 import { Patch } from 'std/patch'
 
@@ -7,6 +8,68 @@ import { Patch } from 'std/patch'
 // `sum` a number of all it says, `inputs` one of all that went into the
 // component it is the whole of, and `rank` where it stood before.
 export type Node = { name: u64, sum: u64, inputs: u64, end: usize, id: u32, rank: u32 }
+
+export const NONE = usize.MAX
+
+// Where in what the host has the next element is looked for.
+export type Place = {
+  // The one it has next, and where the ones it has here end.
+  at: usize = 0,
+  stop: usize = 0,
+  // The first of those `passed` over here.
+  from: usize = 0,
+  // The key of the next element, mixed.
+  scope: u64 = 0,
+  // Whether one now comes after one it came before.
+  moved: bool = false,
+}
+
+// Not the next one the host has here, but maybe one before or after it.
+export function find(nodes: Node[], mut here: Place, mut passed: usize[], name: u64): usize {
+  for (const i of here.from..passed.length) {
+    const was = passed[i]
+    if (was != NONE && nodes[was].name == name) {
+      passed[i] = NONE
+      here.moved = true
+      return was
+    }
+  }
+  let ahead = here.at
+  while (ahead < here.stop) {
+    const end = nodes[ahead].end
+    if (nodes[ahead].name == name) {
+      while (here.at < ahead) {
+        passed.push(here.at)
+        here.at = nodes[here.at].end
+      }
+      here.at = end
+      return ahead
+    }
+    ahead = end
+  }
+  return NONE
+}
+
+// What the host still has in here and is no longer shown.
+export function drop(nodes: Node[], mut here: Place, mut passed: usize[], mut patch: Patch) {
+  while (here.at < here.stop) {
+    passed.push(here.at)
+    here.at = nodes[here.at].end
+  }
+  for (const i of here.from..passed.length) {
+    const was = passed[i]
+    if (was != NONE) patch.remove(nodes[was].id)
+  }
+  passed.truncate(here.from)
+}
+
+// An element and all that is in it, as they were.
+export function copy(nodes: Node[], at: usize, end: usize, mut next: Node[]) {
+  const here = next.length
+  next.append(nodes[at:end])
+  for (mut node of next[here:]) node.end = node.end - at + here
+  next[here].rank = u32(at) * 2
+}
 
 // Moves what is in `parent` to where `nodes` has it, as little as it takes:
 // the longest run that is in order already stays.
