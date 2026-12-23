@@ -1,0 +1,44 @@
+// What stands in the menu bar, and the menu under it.
+
+import { Item, Power, Row } from 'std/applet'
+import { Machine } from './hardware'
+import { allModes, chosenMode, modeName } from './modes'
+
+export const TITLE = 'ASUS Control'
+
+const BLADE = 'M16 12.6c-1-4.2 1.4-8.3 5.3-8.1 2.6.1 3 3.2.6 4.6-1.8 1.1-3.7 1.6-5.9 3.5z'
+
+function fan(): string {
+  let blades = ''
+  for (const turn of ['', ' transform="rotate(120 16 16)"', ' transform="rotate(240 16 16)"']) {
+    blades.append(`<path d="${BLADE}"${turn}/>`)
+  }
+  const hub = '<circle cx="16" cy="16" r="3.4"/>'
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g fill="currentColor">${hub}${blades}</g></svg>`
+}
+
+export function itemOf(machine: Machine, power: Power | null, heat: f64 | null, height: u32): Item {
+  const mode = chosenMode(machine, power)
+  let tooltip = TITLE.clone()
+  if (mode != null) tooltip.append(` · ${modeName(mode)}`)
+  const running = power?.mode
+  if (mode == 'automatic' && running != null) tooltip.append(` (${modeName(running)})`)
+  let menu = [
+    Row({ id: `mode:${each.id}`, label: each.label.clone(), checked: mode == each.id })
+    for each of allModes()
+  ]
+  if (power != null) {
+    menu.insert(0, { id: 'mode:automatic', label: 'Automatic', checked: mode == 'automatic' })
+  }
+  menu.push({})
+  menu.push({ id: 'open', label: 'Open ASUS Control…' })
+  return {
+    title: TITLE,
+    glyph: fan(),
+    label: heat != null ? `${heat}°` : null,
+    tooltip,
+    menu,
+    width: 304,
+    height,
+  }
+}

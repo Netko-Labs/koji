@@ -155,33 +155,23 @@ export function Bar(dark: bool, at: u32, most: u32): Element {
 }
 
 // One stop for each step, for the arrows and for a screen reader: the one it is
-// at lies over all of the slider, and the others are nowhere to be seen.
+// at lies over all of the slider, and the others are nowhere to be seen. It has
+// to be one `<view>` for both, or the focus is lost with the one that goes.
 export function Stop(at: u32, on: bool, onPress: () => void): Element {
-  return on ? (
+  return (
     <view
       absolute
       top={0}
       left={0}
-      right={0}
-      bottom={0}
-      cornerRadius={11}
+      right={on ? 0 : null}
+      bottom={on ? 0 : null}
+      width={on ? null : 0}
+      height={on ? null : 0}
+      cornerRadius={on ? 11 : null}
       focusable
       role="option"
       label={`${at}`}
-      selected
-      onPress={onPress}
-    />
-  ) : (
-    <view
-      absolute
-      top={0}
-      left={0}
-      width={0}
-      height={0}
-      focusable
-      role="option"
-      label={`${at}`}
-      selected={false}
+      selected={on}
       onPress={onPress}
     />
   )
