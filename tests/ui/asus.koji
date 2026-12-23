@@ -28,6 +28,11 @@ function main() {
   for (const dark of [false, true]) {
     let ui = new Ui()
     app.dark = dark
+    app.machine.keyboard = 3
+    show(mut app, mut ui)
+    console.log(ui.sent().trim())
+    // The arrows went a step down.
+    app.machine.keyboard = 2
     show(mut app, mut ui)
     console.log(ui.sent().trim())
   }
