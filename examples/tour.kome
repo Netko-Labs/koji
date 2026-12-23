@@ -1,0 +1,91 @@
+// The language in one file. `kome run examples/tour.kome`
+
+type Kind = 'quad' | 'path' | 'glyph'
+type Shape = Circle { r: f32 } | Rect { w: f32, h: f32 }
+type Point = { x: f32, y: f32 = 0 }
+type Song = { title: string, plays: u32, tags: string[] }
+
+function area(shape: Shape): f32 {
+  return match (shape) {
+    Circle { r } => 3.14159 * r * r,
+    Rect { w, h } => w * h,
+  }
+}
+
+function label(kind: Kind, loud: bool = false): string {
+  const name = match (kind) {
+    'quad' | 'path' => 'vector',
+    _ => 'text',
+  }
+  return loud ? `${name}!` : `${name}`
+}
+
+// Borrowed unless it says `mut` or `move`, and the call says it too.
+function hear(mut song: Song, times: u32 = 1) {
+  song.plays += times
+}
+
+function parse(text: string): u32 throws string {
+  if (text.length == 0) throw 'nothing to parse'
+  return text.parse() ?? 0
+}
+
+class Queue {
+  songs: Song[]
+  played: usize = 0
+
+  add(move song: Song) {
+    this.songs.push(move song)
+  }
+
+  // Nobody writes `&mut self`: `next` changes `this`, so it is.
+  next(): Song | null {
+    this.played += 1
+    return this.songs.pop()
+  }
+
+  loved(least: u32): string[] {
+    return [s.title.clone() for s of this.songs if s.plays >= least]
+  }
+}
+
+// One number a lane, eight at a time: comparing gives a mask, and `?:` picks.
+function clampAll(xs: f32[8], top: f32): f32 {
+  const over = xs > top
+  const held = over ? top : xs
+  return max(held)
+}
+
+function main() {
+  console.log(area(Circle({ r: 2 })), area(Rect({ w: 3, h: 4 })))
+  console.log(label('quad', loud: true), label('glyph'))
+
+  let queue = new Queue()
+  queue.add({ title: 'Umeshu', plays: 3, tags: ['slow'] })
+  queue.add({ title: 'Kome', plays: 12, tags: [] })
+  console.log(queue.loved(10))
+  while (const song = queue.next()) {
+    let again = move song
+    hear(mut again, times: 2)
+    console.log(`${again.title}: ${again.plays}`)
+  }
+
+  const xs: u32[] = [5, 1, 4, 2, 3]
+  const odd = xs.filter(x => x % 2 == 1).map(x => x * 10)
+  console.log(odd, sum(x * x for x of xs), xs[-1], xs[1:3], max(xs) ?? 0)
+  for (const [i, x] of xs.entries()) {
+    if (0 < i < 3 && !(x in odd)) console.log(i, x)
+  }
+  console.log(clampAll([1, 9, 3, 4, 5, 6, 7, 8], 6.5), parse('41') ?? 0, parse('') ?? 7)
+}
+
+test 'chains read once' {
+  let n = 0
+  while (0 <= n < 10) n += 3
+  assert n == 12
+}
+
+test 'a union orders as written' {
+  const a: Kind = 'quad'
+  assert a < 'glyph'
+}

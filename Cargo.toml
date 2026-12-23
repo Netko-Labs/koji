@@ -1,0 +1,9 @@
+[package]
+name = "kome"
+version = "0.0.1"
+edition = "2024"
+description = "TypeScript's face, Python's manners, Rust's engine."
+license = "MIT"
+
+[profile.release]
+debug = false
