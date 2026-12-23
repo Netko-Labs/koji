@@ -1,3 +1,5 @@
+// conventions: >300 lines — one walk over one cursor; split when next touched
+
 // What JSX is written out as. A function that gives an Element tells a Ui
 // what it shows, in order. The Ui follows along in what the host already has
 // and writes down only what is new: there is no tree to build and compare.
@@ -17,16 +19,20 @@ const HEARD = 3
 const NONE = usize.MAX
 const KEYED: u64 = 1 << 63
 
-// Where the elements around this one were.
-type Level = {
-  node: usize,
-  at: usize,
-  stop: usize,
-  from: usize,
-  scope: u64,
-  fresh: bool,
-  moved: bool,
+// Where in what the host has the next element is looked for.
+type Place = {
+  // The one it has next, and where the ones it has here end.
+  at: usize = 0,
+  stop: usize = 0,
+  // The first of those `passed` over here.
+  from: usize = 0,
+  // The key of the next element, mixed.
+  scope: u64 = 0,
+  // Whether one now comes after one it came before.
+  moved: bool = false,
 }
+
+type Level = { node: usize, fresh: bool, around: Place }
 
 export function mixed<T>(value: T | null, so_far: u64): u64 {
   return __hash(value, so_far)
@@ -37,9 +43,7 @@ export class Ui {
   event: Event = {}
   // An event has been heard, and nothing after it matters.
   done: bool = false
-  // The key of the next element, mixed.
-  scope: u64 = 0
-
+  here: Place = {}
   nodes: Node[]
   // Written only once something is not where it was: until then `nodes` is
   // both what the host has and what is shown.
@@ -48,17 +52,9 @@ export class Ui {
   levels: Level[]
   // Elements passed over on the way to a later one, which may still come.
   passed: usize[]
-  from: usize = 0
   ids: u32 = 1
-
-  // The next element the host has here, and where they end.
-  at: usize = 0
-  stop: usize = 0
-  moved: bool = false
-
   // What went into the component whose element is next.
   inputs: u64 = 0
-
   // The element an event is for, while its handler is looked for.
   asked: usize = NONE
 
@@ -66,20 +62,16 @@ export class Ui {
     this.next.clear()
     this.levels.clear()
     this.passed.clear()
-    this.from = 0
-    this.scope = 0
-    this.moved = false
     this.done = false
     this.asked = NONE
-    this.at = 0
-    this.stop = this.nodes.length
+    this.here = { stop: this.nodes.length }
     this.patch.fresh = this.nodes.length == 0
     this.still = !this.patch.fresh
     this.patch.clear()
   }
 
   finish() {
-    if (this.still && this.at < this.stop) this.part()
+    if (this.still && this.here.at < this.here.stop) this.part()
     if (this.next.length == 0 && !this.still) {
       this.forget()
       this.next.push({ name: 0, sum: 0, inputs: 0, id: 0, end: 1, rank: 0 })
@@ -101,8 +93,7 @@ export class Ui {
   forget() {
     this.nodes.clear()
     this.patch.clear()
-    this.at = 0
-    this.stop = 0
+    this.here = {}
     this.patch.fresh = true
     this.still = false
   }
@@ -110,7 +101,7 @@ export class Ui {
   // From here on it is not as it was, which up to here it is.
   private part() {
     this.still = false
-    this.next.append(this.nodes[:this.at])
+    this.next.append(this.nodes[:this.here.at])
     for (mut [i, node] of this.next.entries()) node.rank = u32(i) * 2
   }
 
@@ -129,25 +120,25 @@ export class Ui {
   }
 
   keyed(sum: u64): u64 {
-    const before = this.scope
-    this.scope = hashWord(sum, before) | KEYED
+    const before = this.here.scope
+    this.here.scope = hashWord(sum, before) | KEYED
     return before
   }
 
   // Whether a component is shown as it is already: nothing goes into it that
   // did not the last time. While looking for a handler, whether it has none.
   same(site: u64, inputs: u64): bool {
-    const at = this.at
-    if (at < this.stop && this.nodes[at].name == site ^ this.scope) {
+    const at = this.here.at
+    if (at < this.here.stop && this.nodes[at].name == site ^ this.here.scope) {
       const { inputs: before, end } = this.nodes[at]
       if (this.asked != NONE) {
         if (at <= this.asked < end) return false
-        this.at = end
+        this.here.at = end
         return true
       }
       if (inputs == before && inputs != 0) {
         if (!this.still) this.carry(at, end)
-        this.at = end
+        this.here.at = end
         return true
       }
       if (this.still) {
@@ -167,14 +158,12 @@ export class Ui {
   }
 
   open(site: u64, sum: u64): u8 {
-    const { at, stop, scope } = this
+    const { at, stop, scope } = this.here
     if (this.still && this.asked == NONE && at < stop) {
       const { name, sum: before, end } = this.nodes[at]
       if (name == site ^ scope && before == sum) {
-        this.levels.push({ node: at, at: end, stop, scope, from: 0, fresh: false, moved: false })
-        this.at = at + 1
-        this.stop = end
-        this.scope = 0
+        this.levels.push({ node: at, fresh: false, around: { at: end, stop, scope } })
+        this.here = { at: at + 1, stop: end }
         return SAME
       }
     }
@@ -183,64 +172,57 @@ export class Ui {
 
   private opens(site: u64, sum: u64): u8 {
     if (this.asked != NONE) return this.ask(site)
-    const { from, scope } = this
     const fresh = this.patch.fresh
-    const [was, state] = this.meet(site ^ scope, sum)
+    const [was, state] = this.meet(site, sum)
     const node = this.still ? was : this.next.length - 1
-    this.levels.push({ node, at: this.at, stop: this.stop, from, scope, fresh, moved: this.moved })
-    this.scope = 0
-    this.moved = false
-    this.from = this.passed.length
+    this.levels.push({ node, fresh, around: this.here })
     this.patch.fresh = was == NONE
-    this.at = this.patch.fresh ? 0 : was + 1
-    this.stop = this.patch.fresh ? 0 : this.nodes[was].end
+    this.here = { from: this.passed.length }
+    if (was != NONE) {
+      this.here.at = was + 1
+      this.here.stop = this.nodes[was].end
+    }
     return state
   }
 
   // An element with none inside.
   leaf(site: u64, sum: u64): u8 {
-    const at = this.at
-    if (this.still && this.asked == NONE && at < this.stop) {
+    const { at, stop, scope } = this.here
+    if (this.still && this.asked == NONE && at < stop) {
       const { name, sum: before } = this.nodes[at]
-      if (name == site ^ this.scope && before == sum) {
-        this.at = at + 1
+      if (name == site ^ scope && before == sum) {
+        this.here.at = at + 1
         return SAME
       }
     }
     if (this.asked != NONE) return this.ask(site)
-    const [_, state] = this.meet(site ^ this.scope, sum)
+    const [_, state] = this.meet(site, sum)
     return state
   }
 
   close() {
-    if (this.at < this.stop || !this.still) return this.closes()
-    const { at, stop, scope } = this.levels.pop()!
-    this.at = at
-    this.stop = stop
-    this.scope = scope
+    if (this.here.at < this.here.stop || !this.still) return this.closes()
+    this.here = this.levels.pop()!.around
   }
 
   private closes() {
     if (this.asked != NONE) return
     if (this.still) this.part()
-    if (this.at < this.stop || this.from < this.passed.length) this.drop()
-    const { node, at, stop, from, scope, fresh, moved } = this.levels.pop()!
-    if (this.moved) arrange(this.next, node, mut this.patch)
+    this.drop()
+    const { node, fresh, around } = this.levels.pop()!
+    if (this.here.moved) arrange(this.next, node, mut this.patch)
     this.next[node].end = this.next.length
     if (this.patch.fresh) this.patch.closes(fresh)
-    this.at = at
-    this.stop = stop
-    this.from = from
-    this.scope = scope
     this.patch.fresh = fresh
-    this.moved = moved
+    this.here = around
   }
 
   // Where the host has this element, if it does. Either way it is next.
-  private meet(name: u64, sum: u64): [usize, u8] {
-    let was = this.at
-    if (was < this.stop && this.nodes[was].name == name) {
-      this.at = this.nodes[was].end
+  private meet(site: u64, sum: u64): [usize, u8] {
+    const name = site ^ this.here.scope
+    let was = this.here.at
+    if (was < this.here.stop && this.nodes[was].name == name) {
+      this.here.at = this.nodes[was].end
     } else {
       if (this.still) this.part()
       was = this.find(name)
@@ -268,10 +250,10 @@ export class Ui {
       this.forget()
     }
     const id = this.ids
-    const before = this.at < this.stop ? this.nodes[this.at].id : null
+    const before = this.here.at < this.here.stop ? this.nodes[this.here.at].id : null
     if (this.patch.fresh) this.patch.add(id) else this.patch.insert(id, this.next[this.levels[-1].node].id, before)
     // Between the one it goes before and the one before that.
-    const rank = this.at < this.stop ? u32(this.at) * 2 - 1 : u32.MAX
+    const rank = this.here.at < this.here.stop ? u32(this.here.at) * 2 - 1 : u32.MAX
     const inputs = this.inputs
     this.next.push({ name, sum, inputs, id, end: this.next.length + 1, rank })
     this.inputs = 0
@@ -280,23 +262,23 @@ export class Ui {
 
   // Not the next one the host has here, but maybe one before or after it.
   private find(name: u64): usize {
-    for (const i of this.from..this.passed.length) {
+    for (const i of this.here.from..this.passed.length) {
       const was = this.passed[i]
       if (was != NONE && this.nodes[was].name == name) {
         this.passed[i] = NONE
-        this.moved = true
+        this.here.moved = true
         return was
       }
     }
-    let ahead = this.at
-    while (ahead < this.stop) {
+    let ahead = this.here.at
+    while (ahead < this.here.stop) {
       const end = this.nodes[ahead].end
       if (this.nodes[ahead].name == name) {
-        while (this.at < ahead) {
-          this.passed.push(this.at)
-          this.at = this.nodes[this.at].end
+        while (this.here.at < ahead) {
+          this.passed.push(this.here.at)
+          this.here.at = this.nodes[this.here.at].end
         }
-        this.at = end
+        this.here.at = end
         return ahead
       }
       ahead = end
@@ -306,32 +288,31 @@ export class Ui {
 
   // What the host still has in here and is no longer shown.
   private drop() {
-    while (this.at < this.stop) {
-      this.passed.push(this.at)
-      this.at = this.nodes[this.at].end
+    while (this.here.at < this.here.stop) {
+      this.passed.push(this.here.at)
+      this.here.at = this.nodes[this.here.at].end
     }
-    for (const i of this.from..this.passed.length) {
+    for (const i of this.here.from..this.passed.length) {
       const was = this.passed[i]
       if (was != NONE) this.patch.remove(this.nodes[was].id)
     }
-    this.passed.truncate(this.from)
+    this.passed.truncate(this.here.from)
   }
 
   // The way to the element an event is for, past all that is not around it.
   // What is shown hangs on nothing but the app, so it is as it was.
   private ask(site: u64): u8 {
-    const { at, asked } = this
-    if (this.done || at >= this.stop || this.nodes[at].name != site ^ this.scope) return ELSEWHERE
+    const { at, stop, scope } = this.here
+    const asked = this.asked
+    if (this.done || at >= stop || this.nodes[at].name != site ^ scope) return ELSEWHERE
     const end = this.nodes[at].end
-    this.at = end
+    this.here.at = end
     if (at == asked) {
       this.done = true
       return HEARD
     }
     if (asked < at || asked >= end) return ELSEWHERE
-    this.at = at + 1
-    this.stop = end
-    this.scope = 0
+    this.here = { at: at + 1, stop: end }
     return SAME
   }
 }

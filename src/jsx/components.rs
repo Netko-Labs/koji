@@ -26,7 +26,7 @@ impl Lower {
             self.view(element, at, out)?;
         }
         if let Some(before) = before {
-            let target = at.field(at.name(UI), "scope");
+            let target = at.field(at.field(at.name(UI), "here"), "scope");
             out.push(at.stmt(StmtKind::Assign { target, op: "=", value: at.name(before) }));
         }
         Ok(())
