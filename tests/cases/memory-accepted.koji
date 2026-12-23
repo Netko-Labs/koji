@@ -187,3 +187,42 @@ test 'it' {
   all.sortBy(row => row.length)
   assert all[0].length == 0 && all[-1].length == 6
 }
+// === small structs move as one number
+type Small = { on: bool, n: i16, k: u8 }
+type Pair = { a: u16, b: i16 }
+type Pixel = { r: u8, g: u8, b: u8, a: u8 }
+function bump(mut n: u8, by: u8) { n += by }
+function dim(mut p: Pixel) { p.r = p.r / 2 }
+function same(p: Pixel): Pixel { return p }
+test 'it' {
+  let p: Pixel = { r: 1, g: 2, b: 3, a: 255 }
+  p = { r: p.b, g: p.g, b: p.r, a: p.a }
+  assert p == { r: 3, g: 2, b: 1, a: 255 }
+  p.g = 200
+  p.a -= 5
+  bump(mut p.b, p.g)
+  dim(mut p)
+  assert p == { r: 1, g: 200, b: 201, a: 250 }
+  assert same(p).b == 201
+  let q: Pair[] = [{ a: 65535, b: -2 }, { a: 7, b: 32767 }]
+  for (mut x of q) x = { a: x.a / 7, b: -x.b }
+  assert q == [{ a: 9362, b: 2 }, { a: 1, b: -32767 }]
+  q[1].b = i16(q[0].a)
+  assert q[1] == { a: 1, b: 9362 }
+  let s: Small = { on: true, n: -300, k: 9 }
+  s = { ...s, k: s.on ? 1 : 2 }
+  s.on = !s.on
+  assert !s.on && s.n == -300 && s.k == 1
+}
+// === part of a list changes in place
+test 'it' {
+  let xs: u32[] = [1, 2, 3, 4, 5]
+  for (mut x of xs[1:3]) x *= 10
+  for (mut [i, x] of xs[3:].entries()) x = u32(i)
+  for (mut [x, y] of zip(xs[:2], 7..9)) x += u32(y)
+  for (mut x of xs[2:2]) x = 99
+  assert xs == [8, 28, 30, 0, 1]
+  let rows: string[] = ['a'.repeat(2), 'b'.repeat(2), 'c'.repeat(2)]
+  for (mut row of rows[1:]) row += '!'
+  assert rows == ['aa', 'bb!', 'cc!']
+}

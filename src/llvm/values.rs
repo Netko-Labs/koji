@@ -17,8 +17,7 @@ impl Gen<'_> {
                 if let Kind::Temp(value) = &of.kind {
                     return self.imm(value);
                 }
-                let at = self.place(of);
-                self.load(&e.ty, &at)
+                self.read(of)
             }
             Kind::Borrow(of) | Kind::BorrowMut(of) => self.place(of),
             Kind::Variant(variant, _) => variant.to_string(),
@@ -32,10 +31,7 @@ impl Gen<'_> {
                 let (x, y) = (self.imm(a), self.imm(b));
                 self.binary(op, &x, &y, &a.ty, e.line)
             }
-            Kind::Convert(of) => {
-                let value = self.imm(of);
-                self.convert(&value, &of.ty, &e.ty, e.line)
-            }
+            Kind::Convert(of) => self.convert_expr(of, &e.ty, e.line),
             Kind::Tag(of) => self.tag(of),
             Kind::If(test, yes, no) => self.pick_one(test, yes, no),
             Kind::Block(body, value) => {
@@ -46,10 +42,7 @@ impl Gen<'_> {
             Kind::Call(..) | Kind::CallClosure(..) => self.call(e, None),
             Kind::Closure(closure) => self.closure(closure),
             Kind::Op(name, args) => self.op(name, args, e),
-            _ if e.is_place() => {
-                let at = self.place(e);
-                self.load(&e.ty, &at)
-            }
+            _ if e.is_place() => self.read(e),
             kind => unreachable!("{kind:?} was to be gone by now"),
         }
     }

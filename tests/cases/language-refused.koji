@@ -96,3 +96,13 @@ function main() { console.log(A) }
 // === the same name twice
 function f() {}
 function f() {} // ! two functions named `f`
+// === part of a const does not change either
+function main() {
+  const xs = [1, 2, 3]
+  for (mut x of xs[1:]) x += 1 // ! `xs` is a const
+}
+// === part of a text is not changed letter by letter
+function main() {
+  let s = 'abc'
+  for (mut c of s[1:]) c = 'x' // ! only part of an array
+}

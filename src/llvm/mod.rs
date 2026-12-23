@@ -4,6 +4,7 @@
 mod arith;
 mod calls;
 mod consts;
+mod convert;
 mod glue;
 mod lanes;
 mod layout;
@@ -15,6 +16,7 @@ mod places;
 mod runtime;
 mod stmts;
 mod values;
+mod words;
 mod write;
 
 use std::collections::{HashMap, HashSet, VecDeque};

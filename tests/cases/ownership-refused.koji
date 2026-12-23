@@ -318,3 +318,16 @@ function main() {
   s.clear() // ! `s` changes here
   console.log(b)
 }
+// === a list does not grow while part of it changes
+function main() {
+  let xs: u32[] = [1, 2, 3]
+  for (mut x of xs[1:]) {
+    x += 1
+    xs.push(1) // ! `xs`
+  }
+}
+// === two parts of one list, one to change
+function main() {
+  let xs: u32[] = [1, 2, 3, 4]
+  for (mut [a, b] of zip(xs[:2], xs[2:])) a = b // ! `xs`
+}

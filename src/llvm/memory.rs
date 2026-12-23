@@ -35,6 +35,9 @@ impl Gen<'_> {
                 let from = self.place(of);
                 self.copy_mem(to, &from, &e.ty);
             }
+            Kind::Struct(parts) if let Some(width) = self.word(&e.ty) => {
+                self.word_into(&e.ty, parts, to, width);
+            }
             Kind::Struct(parts) => {
                 for (at, part) in parts.iter().enumerate() {
                     let field = self.field(&e.ty, to, at);

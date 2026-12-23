@@ -15,8 +15,6 @@ pub enum Kind {
     Tests,
     /// `libname.a` and `name.h`, for C and whatever can call it.
     Library,
-    /// The text for LLVM, to read.
-    Llvm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +29,8 @@ pub enum Cpu {
 #[derive(Debug, Clone)]
 pub struct Options {
     pub kind: Kind,
+    /// Stop at the text for LLVM, to read.
+    pub text: bool,
     pub cpu: Cpu,
     /// Finds memory mistakes while it runs, several times slower.
     pub sanitize: bool,
@@ -57,7 +57,7 @@ pub fn build(file: &Path, out: &Path, options: &Options) -> Result<Built, String
     let (program, checked) = checked(file, options.kind)?;
     let shown = file.display();
     match options.kind {
-        Kind::Program if checked.main.is_none() => {
+        Kind::Program if checked.main.is_none() && !options.text => {
             return Err(format!("{shown} has no `main` to run: write `function main() {{`"));
         }
         Kind::Library if checked.exports.is_empty() => {
@@ -73,7 +73,7 @@ pub fn build(file: &Path, out: &Path, options: &Options) -> Result<Built, String
         // Only functions marked so are watched.
         text = text.replace(" nounwind {\n", " nounwind sanitize_address {\n");
     }
-    if options.kind == Kind::Llvm {
+    if options.text {
         write(out, &text)?;
         return Ok(vec![out.into()]);
     }

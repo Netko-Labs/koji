@@ -127,7 +127,10 @@ impl Gen<'_> {
     pub fn op_into(&mut self, name: &str, args: &[Expr], e: &Expr, to: &str) {
         match name {
             "pop" => self.pop(args, &e.ty, to),
-            "slice" | "sliceText" => self.slice(name, args, e.line, to),
+            "slice" | "sliceText" => {
+                let list = self.held(&args[0]);
+                self.slice(name, &list, args, e.line, to);
+            }
             "asList" => {
                 let list = self.imm(&args[0]);
                 let n = match &args[0].ty {
@@ -179,11 +182,10 @@ impl Gen<'_> {
         self.start(&end);
     }
 
-    fn slice(&mut self, name: &str, args: &[Expr], line: u32, to: &str) {
-        let list = self.held(&args[0]);
+    pub fn slice(&mut self, name: &str, list: &str, args: &[Expr], line: u32, to: &str) {
         let of = Self::element(&args[0].ty);
         let (from, end) = (self.imm(&args[1]), self.imm(&args[2]));
-        let length = self.length_at(&list);
+        let length = self.length_at(list);
         let within = self.let_(format!("icmp ule i64 {end}, {length}"));
         let ordered = self.let_(format!("icmp ule i64 {from}, {end}"));
         let fits = self.let_(format!("and i1 {within}, {ordered}"));
@@ -194,7 +196,7 @@ impl Gen<'_> {
             ));
         });
         let mem = self.mem(&of);
-        let data = self.data_at(&list);
+        let data = self.data_at(list);
         if name == "sliceText" {
             for at in [&from, &end] {
                 self.between_characters(&data, at, &length, line);

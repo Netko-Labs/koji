@@ -32,6 +32,11 @@ impl Gen<'_> {
                 return self.length_at(&list);
             }
             "bytesMut" => return self.imm(&args[0]),
+            "part" => {
+                let (list, at) = (self.imm(&args[0]), self.room(super::layout::HEADER));
+                self.slice(name, &list, args, e.line, &at);
+                return at;
+            }
             "charEnd" => return self.char_end(args),
             _ => {}
         }

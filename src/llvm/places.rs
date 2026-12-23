@@ -161,6 +161,9 @@ impl Gen<'_> {
     }
 
     pub fn copy_mem(&mut self, to: &str, from: &str, ty: &Ty) {
+        if let Some(width) = self.word(ty) {
+            return self.copy_word(to, from, ty, width);
+        }
         let (size, align) = self.layout(ty);
         if size > 0 && to != from {
             self.copy_bytes(to, from, &size.to_string(), align);
