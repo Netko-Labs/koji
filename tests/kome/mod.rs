@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+// Each test file uses its part of this.
+#[allow(dead_code)]
 pub struct Run {
     pub ok: bool,
-    #[allow(dead_code)]
+    pub code: i32,
     pub out: String,
     pub err: String,
 }
@@ -16,6 +18,7 @@ pub fn kome(args: &[&str]) -> Run {
         .unwrap();
     Run {
         ok: done.status.success(),
+        code: done.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&done.stdout).into_owned(),
         err: String::from_utf8_lossy(&done.stderr).into_owned(),
     }

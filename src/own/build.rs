@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use super::stmts::Scope;
 use super::{Event, Graph, How, Known, Loan, LoanId, Path, Step, Var, flow, judge};
-use crate::check::Checked;
+use crate::check::{Checked, sees};
 use crate::diag::{Diag, Res};
 use crate::hir::{Callee, Closure, Expr, Fun, Kind, LocalId, Stmt};
 use crate::types::Ty;
@@ -45,7 +45,7 @@ impl<'a> Build<'a> {
         self.scopes.push(Scope::default());
         for id in params {
             self.scopes[0].made.push(*id);
-            if self.sees(&self.graph.vars[*id].ty) {
+            if sees(&self.graph.vars[*id].ty) {
                 let path = Path { root: *id, steps: vec![Step::Deref] };
                 let line = self.fun.line;
                 let loan = self.loan(Loan { path, mutable: false, line, param: Some(*id) });
@@ -55,10 +55,6 @@ impl<'a> Build<'a> {
         self.stmts(body)?;
         self.close(self.fun.line);
         Ok(())
-    }
-
-    pub fn sees(&self, ty: &Ty) -> bool {
-        self.checked.sees(ty)
     }
 
     pub fn say(&mut self, event: Event) {
@@ -77,7 +73,7 @@ impl<'a> Build<'a> {
 
     /// Somebody new who has what `from` have.
     fn holder(&mut self, ty: &Ty, from: Vec<Var>, loan: Option<LoanId>, line: u32) -> Vec<Var> {
-        if !self.sees(ty) {
+        if !sees(ty) {
             return Vec::new();
         }
         let var = self.unnamed(ty);
@@ -175,7 +171,7 @@ impl<'a> Build<'a> {
             self.goes(end);
         }
         self.here = end;
-        Ok(if self.sees(&e.ty) { vec![result] } else { Vec::new() })
+        Ok(if sees(&e.ty) { vec![result] } else { Vec::new() })
     }
 
     /// What is lent to be changed changes once every argument is there, so
@@ -201,7 +197,7 @@ impl<'a> Build<'a> {
         }
         for (at, path, loan) in lent {
             self.say(Event::Use { path: path.clone(), how: How::Lend(Some(loan)), line });
-            if self.sees(&e.ty) {
+            if sees(&e.ty) {
                 let loan = self.loan(Loan { path, mutable: true, line, param: None });
                 let from = all[at].clone();
                 all[at] = self.holder(&args[at - 1].ty, from, Some(loan), line);

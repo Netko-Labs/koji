@@ -120,7 +120,7 @@ impl Checker<'_> {
                     body += &format!("out.append('{open}')\n");
                 }
                 body += &each_part(what, 0, &names, named);
-                body += &finish(what);
+                body += finish(what);
                 if what == "show" {
                     body += &format!("out.append('{close}')\n");
                 }
@@ -148,11 +148,11 @@ impl Checker<'_> {
                             body += &each_part(what, at, &names, true);
                             body += "out.append(' }')\n";
                         }
-                        _ => body += &(each_part(what, at, &names, true) + &finish(what)),
+                        _ => body += &(each_part(what, at, &names, true) + finish(what)),
                     }
                     body += "}\n";
                 }
-                Ok(body + &finish(what))
+                Ok(body + if what == "hash" { "return h\n" } else { finish(what) })
             }
             None => fail_with(
                 line,
@@ -190,11 +190,10 @@ fn each_part(what: &str, variant: usize, names: &[&str], named: bool) -> String 
     body
 }
 
-fn finish(what: &str) -> String {
+fn finish(what: &str) -> &'static str {
     match what {
         "eq" => "return true\n",
         "cmp" => "return 0\n",
         _ => "",
     }
-    .into()
 }

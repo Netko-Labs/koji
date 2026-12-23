@@ -2,6 +2,7 @@
 
 use super::build::Build;
 use super::{Event, How, Path, Var};
+use crate::check::sees;
 use crate::diag::Res;
 use crate::hir::{Label, Stmt};
 
@@ -71,7 +72,7 @@ impl Build<'_> {
                 self.say(Event::New(*id));
                 self.say(Event::Hold { var: *id, from, loan: None, line: value.line });
                 let made = self.scopes.pop().unwrap_or_default().made;
-                if self.sees(&self.graph.vars[*id].ty) {
+                if sees(&self.graph.vars[*id].ty) {
                     // What it looks at stays for as long as it does.
                     made.into_iter().for_each(|var| self.keep(var));
                 } else {
@@ -83,7 +84,7 @@ impl Build<'_> {
                 let mut from = b.expr(value)?;
                 let Some(path) = b.place(place)? else { return Ok(()) };
                 b.say(Event::Use { path: path.clone(), how: How::Change, line: value.line });
-                if b.sees(&place.ty) {
+                if sees(&place.ty) {
                     if !path.steps.is_empty() {
                         from.push(path.root);
                     }

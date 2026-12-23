@@ -24,16 +24,14 @@ impl Shape {
     }
 }
 
-impl super::Checked {
-    /// Whether a value of this type looks at something that is somewhere else.
-    pub fn sees(&self, ty: &Ty) -> bool {
-        match ty {
-            Ty::View(_) | Ty::MutRef(_) | Ty::Closure(_) => true,
-            Ty::Option(of) => self.sees(of),
-            Ty::Result(a, b) => self.sees(a) || self.sees(b),
-            Ty::Tuple(all) => all.iter().any(|ty| self.sees(ty)),
-            _ => false,
-        }
+/// Whether a value of this type looks at something that is somewhere else.
+pub(crate) fn sees(ty: &Ty) -> bool {
+    match ty {
+        Ty::View(_) | Ty::MutRef(_) | Ty::Closure(_) => true,
+        Ty::Option(of) => sees(of),
+        Ty::Result(a, b) => sees(a) || sees(b),
+        Ty::Tuple(all) => all.iter().any(sees),
+        _ => false,
     }
 }
 

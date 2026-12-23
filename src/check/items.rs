@@ -119,7 +119,6 @@ impl Checker<'_> {
         let symbol = if decl.is_extern { decl.ast.name.clone() } else { format!("kome.{shown}.{fun}") };
         self.out.push(Fun {
             symbol,
-            name: shown,
             module: decl.module,
             line: decl.ast.line,
             params: Vec::new(),

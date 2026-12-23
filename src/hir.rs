@@ -22,8 +22,6 @@ pub struct Local {
 pub struct Fun {
     /// What the linker sees.
     pub symbol: String,
-    /// What a person wrote: `PaintOrder.insert`.
-    pub name: String,
     pub module: usize,
     pub line: u32,
     pub params: Vec<LocalId>,

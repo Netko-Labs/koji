@@ -5,6 +5,9 @@ const ZERO = 48
 
 type Digits = { digits: u8[], point: i32 }
 
+export const PI = 3.141592653589793
+export const E = 2.718281828459045
+
 export function showFloat<T extends Number>(value: T, mut out: string) {
   if (value != value) {
     out.append('NaN')

@@ -1,6 +1,7 @@
 //! Statements, and what is given back when a block ends.
 
 use super::{Gen, Scope};
+use crate::check::sees;
 use crate::hir::{Block, Expr, Label, Stmt};
 use crate::types::Ty;
 
@@ -39,7 +40,7 @@ impl Gen<'_> {
                 self.open();
                 self.into(value, &slot);
                 let made = self.f.scopes.pop().unwrap_or_default();
-                if self.checked.sees(&ty) {
+                if sees(&ty) {
                     // What it looks at has to last as long as it does.
                     let maybe = self.f.scopes.last().is_some_and(|scope| scope.choices > 0);
                     for drop in made.drops {

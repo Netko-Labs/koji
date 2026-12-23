@@ -275,7 +275,7 @@ impl Gen<'_> {
         captured: &[LocalId],
         body: &Block,
     ) {
-        self.f = func;
+        self.f = Func { here: "start".into(), ..func };
         self.open();
         let mut heads = Vec::new();
         let ret = self.f.ret.0.clone().unwrap_or(Ty::Unit);

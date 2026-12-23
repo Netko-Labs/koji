@@ -56,6 +56,14 @@ impl Checker<'_> {
                 let (a, b, ty) = self.pair(a, b, want, line)?;
                 Expr::new(Kind::Op(op, vec![a, b]), ty, line)
             }
+            ("min" | "max", [_, _, _, ..]) => {
+                // `min(a, b, c)` is `min(min(a, b), c)`.
+                let callee = ast::Expr { kind: ast::ExprKind::Name(name.into()), line };
+                let (last, rest) = args.split_last().expect("there are three");
+                let kind = ast::ExprKind::Call(Box::new(callee), rest.to_vec());
+                let first = Arg { name: None, value: ast::Expr { kind, line } };
+                return self.builtin(name, &[first, last.clone()], want, line);
+            }
             ("pow", [a, b]) => {
                 let (a, b, _) = self.pair(a, b, want, line)?;
                 self.power(a, b, line)?

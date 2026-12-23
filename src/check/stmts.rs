@@ -3,6 +3,7 @@
 use super::items::leaves;
 use super::ops::COMPARES;
 use super::shapes::{OK, SOME};
+use super::shapes::sees;
 use super::{Binding, Checker, Goal};
 use crate::ast::{self, Cond, ExprKind, Pattern, StmtKind};
 use crate::diag::{Res, fail, fail_with};
@@ -285,7 +286,7 @@ impl Checker<'_> {
             Some(value) => {
                 let got = self.expr(value, Some(&ret))?;
                 // The end of a local's life: hand it over.
-                let got = if matches!(self.find(&ret), Ty::View(_)) { got } else { self.take(got) };
+                let got = if sees(&self.settled(&ret)) { got } else { self.take(got) };
                 if self.find(&got.ty) == Ty::Unit {
                     self.emit(Stmt::Expr(got));
                     Expr::new(Kind::Unit, Ty::Unit, line)

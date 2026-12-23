@@ -2,7 +2,7 @@
 
 use super::build::Build;
 use super::{Graph, How, Loan, Path, Step};
-use crate::check::{Checked, Shape};
+use crate::check::{Checked, Shape, sees};
 use crate::diag::{Diag, Res, fail_with};
 use crate::hir::Fun;
 use crate::types::Ty;
@@ -103,10 +103,10 @@ pub(super) fn no_kept_views(checked: &Checked, fun: &Fun) -> Res<()> {
 
 fn keeps(checked: &Checked, ty: &Ty) -> Option<Ty> {
     match ty {
-        Ty::View(of) | Ty::MutRef(of) => keeps(checked, of).or_else(|| checked.sees(of).then(|| ty.clone())),
-        Ty::Array(of) | Ty::Fixed(of, _) | Ty::Soa(of, _) if checked.sees(of) => Some(ty.clone()),
+        Ty::View(of) | Ty::MutRef(of) => keeps(checked, of).or_else(|| sees(of).then(|| ty.clone())),
+        Ty::Array(of) | Ty::Fixed(of, _) | Ty::Soa(of, _) if sees(of) => Some(ty.clone()),
         Ty::Array(of) | Ty::Fixed(of, _) => keeps(checked, of),
-        Ty::Named(_, args) if args.iter().any(|arg| checked.sees(arg)) => Some(ty.clone()),
+        Ty::Named(_, args) if args.iter().any(|arg| sees(arg)) => Some(ty.clone()),
         Ty::Option(of) => keeps(checked, of),
         Ty::Result(a, b) => keeps(checked, a).or_else(|| keeps(checked, b)),
         Ty::Tuple(all) => all.iter().find_map(|ty| keeps(checked, ty)),

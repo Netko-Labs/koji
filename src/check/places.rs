@@ -203,6 +203,14 @@ impl Checker<'_> {
             Ty::Lanes(name, _) => Ty::Num(name),
             Ty::Mask(_) => Ty::Bool,
             Ty::Soa(row, _) => (**row).clone(),
+            Ty::Tuple(all) => {
+                let Some(i) = self.const_int(at).and_then(|i| usize::try_from(i).ok()).filter(|i| *i < all.len())
+                else {
+                    return fail(line, format!("{} is indexed by a number below {}", ty.show(), all.len()));
+                };
+                let place = self.place(of);
+                return Ok(self.through(Expr::new(Kind::Field(place.boxed(), i), all[i].clone(), line)));
+            }
             Ty::Str => {
                 return fail_with(
                     line,

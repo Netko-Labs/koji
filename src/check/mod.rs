@@ -40,6 +40,7 @@ use crate::program::Program;
 use crate::types::Ty;
 
 pub(crate) use effects::root;
+pub(crate) use shapes::sees;
 pub use shapes::{ERR, SOME, Shape};
 
 /// What a checked program is made of.
