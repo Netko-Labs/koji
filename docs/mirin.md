@@ -59,9 +59,9 @@ and checks integer overflow, which the others do not. v3 moves the others by a
 few percent.
 
 So the kernel as it is loses to plain Rust. The line is `max(hit ? keys : 0)`,
-which reads well and compiles badly: baseline x86-64 has no instruction for the
-largest of unsigned lanes. `for (const lane of hit) best = max(best, keys[lane])`
-is the fast way to say it, until the compiler knows better.
+which reads well and runs slowly, on v3 too. Why is still to be found.
+`for (const lane of hit) best = max(best, keys[lane])` is the fast way to say it
+until the compiler makes them the same.
 
 The harness and the other four versions were for this comparison and are not kept
 here.
