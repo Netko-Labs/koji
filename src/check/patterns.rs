@@ -62,13 +62,18 @@ impl Checker<'_> {
             Pattern::Object(names) => {
                 let owned = !e.is_place();
                 let held = self.hold(e);
-                for name in names {
-                    let field = self.field_of(held.clone(), name, line)?;
+                for (field, name) in names {
+                    let field = self.field_of(held.clone(), field, line)?;
                     let field = if owned { self.moved(field) } else { field };
                     self.bind_pattern(&Pattern::Name(name.clone()), field, mutable, line)?;
                 }
                 Ok(())
             }
+            Pattern::Mut(_) => fail_with(
+                line,
+                "only what a view maps over can be `mut` here",
+                "write a loop: `for (mut x of xs)`",
+            ),
         }
     }
 

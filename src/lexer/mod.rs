@@ -1,3 +1,5 @@
+mod tags;
+
 use crate::diag::{Res, fail};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -7,6 +9,7 @@ pub enum Tok {
     Float(String),
     Str(String),
     Template(Vec<Part>),
+    Tag(Box<Tag>),
     Punct(&'static str),
     Eof,
 }
@@ -14,7 +17,16 @@ pub enum Tok {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Part {
     Text(String),
-    Code(String, u32),
+    /// What `${…}` holds.
+    Code(Vec<Token>),
+}
+
+/// `<view gap={2}>…</view>`. Between `<>` and `</>` the name is empty.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tag {
+    pub name: String,
+    pub props: Vec<(String, Vec<Token>)>,
+    pub inside: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -32,15 +44,13 @@ const PUNCT: &[&str] = &[
     "~",
 ];
 
-pub fn lex(source: &str, first_line: u32) -> Res<Vec<Token>> {
-    let mut lexer = Lexer { src: source.as_bytes(), text: source, at: 0, line: first_line };
+pub fn lex(source: &str) -> Res<Vec<Token>> {
+    let mut lexer = Lexer { src: source.as_bytes(), text: source, at: 0, line: 1 };
     let mut tokens = Vec::new();
     loop {
-        let after_newline = lexer.skip_blank()?;
-        let line = lexer.line;
-        let tok = lexer.next()?;
-        let done = tok == Tok::Eof;
-        tokens.push(Token { tok, line, after_newline });
+        let token = lexer.token(tokens.last())?;
+        let done = token.tok == Tok::Eof;
+        tokens.push(token);
         if done {
             return Ok(tokens);
         }
@@ -94,20 +104,51 @@ impl Lexer<'_> {
         }
     }
 
-    fn next(&mut self) -> Res<Tok> {
+    fn token(&mut self, before: Option<&Token>) -> Res<Token> {
+        let after_newline = self.skip_blank()?;
+        let line = self.line;
+        let tok = if self.starts_tag(before) { self.tag()? } else { self.next()? };
+        Ok(Token { tok, line, after_newline })
+    }
+
+    /// The tokens between a `{` and the `}` that closes it.
+    fn hole(&mut self) -> Res<Vec<Token>> {
+        let first = self.line;
+        self.at += 1;
+        let mut tokens = Vec::new();
+        let mut depth = 0;
+        loop {
+            let mut token = self.token(tokens.last())?;
+            match token.tok {
+                Tok::Eof => return fail(first, "this `{` never closes"),
+                Tok::Punct("{") => depth += 1,
+                Tok::Punct("}") if depth == 0 => {
+                    token.tok = Tok::Eof;
+                    tokens.push(token);
+                    return Ok(tokens);
+                }
+                Tok::Punct("}") => depth -= 1,
+                _ => {}
+            }
+            tokens.push(token);
+        }
+    }
+
+    fn word(&mut self) -> &str {
         let start = self.at;
+        while self.peek(0).is_ascii_alphanumeric() || matches!(self.peek(0), b'_' | b'$') {
+            self.at += 1;
+        }
+        &self.text[start..self.at]
+    }
+
+    fn next(&mut self) -> Res<Tok> {
         match self.peek(0) {
             0 if self.at >= self.src.len() => Ok(Tok::Eof),
             b'0'..=b'9' => Ok(self.number()),
             b'\'' | b'"' => self.string(),
             b'`' => self.template(),
-            c if c.is_ascii_alphabetic() || c == b'_' || c == b'$' => {
-                while self.peek(0).is_ascii_alphanumeric() || matches!(self.peek(0), b'_' | b'$') {
-                    self.at += 1;
-                }
-                let word = &self.text[start..self.at];
-                Ok(Tok::Ident(word.to_string()))
-            }
+            c if starts_word(c) => Ok(Tok::Ident(self.word().to_string())),
             _ => {
                 let rest = &self.text.as_bytes()[self.at..];
                 match PUNCT.iter().find(|p| rest.starts_with(p.as_bytes())) {
@@ -181,20 +222,8 @@ impl Lexer<'_> {
                 b'\\' => self.at += 2,
                 b'$' if self.peek(1) == b'{' => {
                     parts.push(Part::Text(unescape(&self.text[start..self.at], self.line)?));
-                    self.at += 2;
-                    let (open, line) = (self.at, self.line);
-                    let mut depth = 1;
-                    while depth > 0 {
-                        match self.peek(0) {
-                            0 => return fail(first, "this `${` never closes"),
-                            b'{' => depth += 1,
-                            b'}' => depth -= 1,
-                            b'\n' => self.line += 1,
-                            _ => {}
-                        }
-                        self.at += 1;
-                    }
-                    parts.push(Part::Code(self.text[open..self.at - 1].to_string(), line));
+                    self.at += 1;
+                    parts.push(Part::Code(self.hole()?));
                     start = self.at;
                 }
                 c => {
@@ -209,6 +238,10 @@ impl Lexer<'_> {
         self.at += 1;
         Ok(Tok::Template(parts))
     }
+}
+
+fn starts_word(c: u8) -> bool {
+    c.is_ascii_alphabetic() || c == b'_' || c == b'$'
 }
 
 fn unescape(text: &str, line: u32) -> Res<String> {

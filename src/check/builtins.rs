@@ -5,6 +5,7 @@ use super::{Checker, Shape};
 use crate::ast::{self, Arg};
 use crate::diag::{Res, fail, fail_with};
 use crate::hir::{Callee, Expr, Kind, Stmt};
+use crate::jsx::INPUTS;
 use crate::types::{Ty, is_float};
 
 const FLOAT_MATH: &[&str] = &[
@@ -199,6 +200,9 @@ impl Checker<'_> {
 
     /// What only the standard library and derived functions may use.
     fn internal(&mut self, name: &str, args: &[&ast::Expr], line: u32) -> Res<Expr> {
+        if name == INPUTS {
+            return self.inputs(args, line);
+        }
         let path = &self.program.modules[self.f.module].path;
         if !path.starts_with("std/") {
             return fail(line, format!("`{name}` is not defined"));

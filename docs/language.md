@@ -59,6 +59,9 @@ test 'types' {
   assert p.y == 0
   assert area(Rect({ w: 2, h: 3 })) == 6
 
+  const { x, y: height } = p
+  assert x > height
+
   const kind: Kind = 'path'
   assert kind > 'quad'       // ordered as written
 }
@@ -208,8 +211,8 @@ test 'classes' {
 `extends` says what a type has to be able to do: `Eq`, `Ord`, `Hash`, `Number`,
 `Show` or `Copy`. Types of yours can do the first three and `Show` if all that
 is in them can, and a method called `equals`, `compare`, `hash` or `toString`
-says it another way. A parameter can be a function. Each call is compiled for
-what it is given.
+says it another way. A parameter can be a function, and `(mut out: string) => void`
+is one that changes what it is lent. Each call is compiled for what it is given.
 
 ```koji
 function countOf<T extends Eq>(xs: T[], it: T): usize {
@@ -316,6 +319,11 @@ test 'files' {
   assert (readText('/nowhere') ?? 'nothing') == 'nothing'
 }
 ```
+
+## Elements
+
+A function that gives an `Element` shows something in a window, in JSX:
+[jsx.md](jsx.md).
 
 ## C
 

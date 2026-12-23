@@ -1,0 +1,231 @@
+// === a press is heard where it is written
+import { Element, Ui, show, hear } from 'std/ui'
+class Counter {
+  count: i32
+  render(): Element {
+    return (
+      <view>
+        <text>{this.count} presses</text>
+        <view onPress={() => this.count += 1}><text>more</text></view>
+        <view onPress={() => { if (this.count > 0) this.count -= 1 }}><text>less</text></view>
+      </view>
+    )
+  }
+}
+test 'it' {
+  let app = new Counter()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  hear(mut app, mut ui, { type: 'press', node: 3 })
+  hear(mut app, mut ui, { type: 'press', node: 3 })
+  assert app.count == 2
+  assert ui.sent() == '{"patch":[{"op":"set","id":"2","node":{"type":"text","props":{"id":"2"},"children":["2 presses"]}}]}\n'
+  hear(mut app, mut ui, { type: 'press', node: 5 })
+  assert app.count == 1
+  // Nobody listens there, or there is nothing there at all.
+  hear(mut app, mut ui, { type: 'press', node: 2 })
+  hear(mut app, mut ui, { type: 'hover', node: 3 })
+  hear(mut app, mut ui, { type: 'press', node: 99 })
+  assert app.count == 1 && ui.sent().length == 0
+}
+// === a list whose rows take themselves out
+import { Element, Ui, show, hear } from 'std/ui'
+type Todo = { id: u32, title: string, done: bool = false }
+class Todos {
+  todos: Todo[]
+  draft: string
+  next: u32 = 1
+  render(): Element {
+    return (
+      <view gap={4}>
+        <input value={this.draft} onChange={text => this.draft = text} onSubmit={() => this.add()} />
+        {this.todos.map((todo, i) => (
+          <Line
+            key={todo.id}
+            title={todo.title}
+            done={todo.done}
+            onDone={() => this.todos[i].done = !this.todos[i].done}
+            onRename={(to, loud) => this.todos[i].title = loud ? to.toUpperCase() : to}
+            onRemove={() => this.todos.remove(i)}
+          />
+        ))}
+      </view>
+    )
+  }
+  private add() {
+    this.todos.push({ id: this.next, title: this.draft })
+    this.next += 1
+    this.draft = ''
+  }
+}
+function Line(
+  title: string,
+  done: bool,
+  onDone: () => void,
+  onRename: (to: string, loud: bool) => void,
+  onRemove: () => void,
+): Element {
+  return (
+    <view direction="row">
+      <text lineThrough={done}>{title}</text>
+      <Button text="done" onPress={onDone} />
+      <Button text="rename" onPress={() => onRename(`${title}!`, true)} />
+      <Button text="remove" onPress={onRemove} />
+    </view>
+  )
+}
+function Button(text: string, onPress: () => void): Element {
+  return <view onPress={onPress}><text>{text}</text></view>
+}
+test 'it' {
+  let app = new Todos()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  for (const title of ['a', 'b', 'c']) {
+    hear(mut app, mut ui, { type: 'change', node: 2, value: title })
+    assert app.draft == title
+    hear(mut app, mut ui, { type: 'submit', node: 2, value: title })
+  }
+  assert [t.title.clone() for t of app.todos] == ['a', 'b', 'c'] && app.draft == ''
+  // Rows are 3, 11 and 19: a view, a text, and three buttons of two each.
+  hear(mut app, mut ui, { type: 'press', node: 13 })
+  assert [t.done for t of app.todos] == [false, true, false]
+  hear(mut app, mut ui, { type: 'press', node: 23 })
+  assert app.todos[2].title == 'C!'
+  hear(mut app, mut ui, { type: 'press', node: 17 })
+  assert [t.title.clone() for t of app.todos] == ['a', 'C!']
+  assert ui.sent() == '{"patch":[{"op":"remove","id":"11"}]}\n'
+  // The last row is still the one it was.
+  hear(mut app, mut ui, { type: 'press', node: 25 })
+  assert app.todos.length == 1
+}
+// === what is inside is the caller's
+import { Element, Ui, show, hear } from 'std/ui'
+class App {
+  open: bool = true
+  clicks: u32
+  names: string[]
+  render(): Element {
+    return (
+      <Panel title="names" onClose={() => this.open = false}>
+        {this.open && <text>open</text>}
+        {this.names.map(name => <view onPress={() => { this.clicks += 1 }}><text>{name}</text></view>)}
+      </Panel>
+    )
+  }
+}
+function Panel(title: string, children: Element, onClose: () => void): Element {
+  return (
+    <view>
+      <view onPress={onClose}><text>{title}</text></view>
+      {children}
+    </view>
+  )
+}
+test 'it' {
+  let app = new App()
+  app.names = ['a', 'b']
+  let ui = new Ui()
+  show(mut app, mut ui)
+  hear(mut app, mut ui, { type: 'press', node: 7 })
+  assert app.clicks == 1 && app.open
+  hear(mut app, mut ui, { type: 'press', node: 2 })
+  assert !app.open
+  assert ui.sent() == '{"patch":[{"op":"remove","id":"4"}]}\n'
+}
+// === what JSX makes of text
+import { Element, Ui, show } from 'std/ui'
+class App {
+  name: string | null
+  render(): Element {
+    return (
+      <text>
+        don't {'{'}panic{'}'} &lt;{this.name}&gt;
+        {/* not this */}
+        {1 + 1} "and" {true && 'yes'}{null}
+      </text>
+    )
+  }
+}
+test 'it' {
+  let app = new App()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  assert ui.sent() == '{"type":"text","props":{"id":"1"},"children":["don\'t {panic} <>2 \\"and\\" yes"]}\n'
+  app.name = 'a\nb\\'
+  show(mut app, mut ui)
+  assert ui.sent().includes('<a\\u000ab\\u005c>2')
+}
+// === a number the host cannot read is left out
+import { Element, Ui, show } from 'std/ui'
+class App {
+  size: f32 = 1.5
+  render(): Element { return <view width={this.size / this.size - 1 + this.size} height={this.size} /> }
+}
+test 'it' {
+  let app = new App()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  assert ui.sent() == '{"type":"view","props":{"id":"1","width":1.5,"height":1.5},"children":[]}\n'
+  app.size = 0
+  show(mut app, mut ui)
+  assert ui.sent().includes('"props":{"id":"1","height":0}')
+}
+// === nothing to show, and then another root
+import { Element, Ui, show } from 'std/ui'
+class App {
+  page: u32
+  render(): Element {
+    if (this.page == 0) return null
+    if (this.page == 1) return <text>one</text>
+    return <view><text>two</text></view>
+  }
+}
+test 'it' {
+  let app = new App()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  assert ui.sent().startsWith('{"type":"view"')
+  for (const page of 1..3) {
+    app.page = u32(page)
+    show(mut app, mut ui)
+    assert ui.sent().startsWith('{"type":"') && ui.sent().includes(page == 1 ? 'one' : 'two')
+    show(mut app, mut ui)
+    assert ui.sent().length == 0
+  }
+}
+// === a component is looked at again only when something in it changed
+import { Element, Ui, show } from 'std/ui'
+class Tile {
+  name: string
+  tags: string[]
+  size: u32
+  render(): Element { return <view><text>{this.name}{this.size}</text>{<text>{t}</text> for t of this.tags}</view> }
+}
+class Plain {
+  name: string
+  size: u32
+  render(): Element { return <view><text>{this.name}{this.size}</text></view> }
+}
+class App {
+  tile: Tile
+  plain: Plain
+  render(): Element { return <view>{this.tile.render()}{this.plain.render()}</view> }
+}
+test 'it' {
+  let app = new App()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  app.tile.tags.push('a')
+  show(mut app, mut ui)
+  assert ui.sent().includes('"insert"')
+  app.plain.name = 'b'
+  show(mut app, mut ui)
+  assert ui.sent().includes('b0')
+  app.plain.size = 2
+  app.tile.size = 3
+  show(mut app, mut ui)
+  assert ui.sent().includes('b2') && ui.sent().includes('"3"')
+  show(mut app, mut ui)
+  assert ui.sent().length == 0
+}

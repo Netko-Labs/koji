@@ -282,3 +282,30 @@ test 'it' {
   xs.clear()
   assert v == 'aaaaaaaaa'
 }
+// === a function given something to change
+function twice(mut out: string, write: (mut out: string) => void) { write(mut out); write(mut out) }
+test 'it' {
+  let out = ''
+  let times = 0
+  twice(mut out, to => { to.append('a'); times += 1 })
+  assert out == 'aa' && times == 2
+}
+// === an arrow that sets
+function each(xs: u32[], f: (x: u32) => void) { for (const x of xs) f(x) }
+test 'it' {
+  let sum: u32 = 0
+  each([1, 2, 3], x => sum += x)
+  assert sum == 6
+}
+// === fields taken out under other names
+type Song = { title: string, plays: u32 }
+test 'it' {
+  const song = Song({ title: 'a'.repeat(2), plays: 3 })
+  const { title: name, plays } = song
+  assert `${name}${plays}` == 'aa3' && song.title == 'aa'
+}
+// === braces and quotes inside a template
+test 'it' {
+  const name = 'a'
+  assert `${name == '}' ? '{' : `${name}}`}!` == 'a}!'
+}

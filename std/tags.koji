@@ -1,0 +1,157 @@
+// What each tag takes, by the names mirin's host reads. The compiler checks
+// JSX against this file, so a wrong prop is an error and never a silent one.
+
+export type Direction = 'column' | 'row'
+export type Align = 'start' | 'center' | 'end' | 'stretch' | 'baseline'
+export type Justify = 'start' | 'center' | 'end' | 'between'
+export type TextAlign = 'left' | 'center' | 'right'
+export type Weight =
+  'thin' | 'extralight' | 'light' | 'normal' | 'medium' | 'semibold' | 'bold' | 'extrabold' | 'black'
+
+// '#rgb', '#rrggbb' or '#rrggbbaa'.
+export type Color = string
+
+// What an event hands to its handler, in this order.
+type Press = {}
+type Hover = { hovered: bool }
+type Point = { x: f32, y: f32 }
+type Text = { value: string }
+
+type view = {
+  direction: Direction,
+  gap: f32,
+  gapX: f32,
+  gapY: f32,
+  padding: f32,
+  paddingX: f32,
+  paddingY: f32,
+  paddingTop: f32,
+  paddingBottom: f32,
+  paddingLeft: f32,
+  paddingRight: f32,
+  marginTop: f32,
+  marginBottom: f32,
+  marginLeft: f32,
+  marginRight: f32,
+  marginLeftAuto: bool,
+  marginRightAuto: bool,
+  marginTopAuto: bool,
+  width: f32,
+  height: f32,
+  minWidth: f32,
+  minHeight: f32,
+  maxWidth: f32,
+  maxHeight: f32,
+  widthPercent: f32,
+  heightPercent: f32,
+  aspectRatio: f32,
+  heightTransitionMs: f32,
+  transitionMs: f32,
+  absolute: bool,
+  relative: bool,
+  top: f32,
+  left: f32,
+  right: f32,
+  bottom: f32,
+  wrap: bool,
+  flex: f32,
+  grow: f32,
+  shrink: bool,
+  fill: bool,
+  center: bool,
+  align: Align,
+  alignSelf: Align,
+  justify: Justify,
+  background: Color,
+  hoverBackground: Color,
+  pressedBackground: Color,
+  cornerRadius: f32,
+  borderWidth: f32,
+  borderTop: f32,
+  borderBottom: f32,
+  borderLeft: f32,
+  borderRight: f32,
+  borderColor: Color,
+  hoverBorderColor: Color,
+  pressedBorderColor: Color,
+  shadow: string,
+  opacity: f32,
+  scroll: bool,
+  scrollX: bool,
+  clip: bool,
+  focusable: bool,
+  dragRegion: bool,
+  onPress: Press,
+  onHover: Hover,
+  onContextMenu: Point,
+}
+
+type text = {
+  color: Color,
+  hoverColor: Color,
+  size: f32,
+  weight: Weight,
+  mono: bool,
+  display: bool,
+  tabular: bool,
+  truncate: bool,
+  opacity: f32,
+  align: TextAlign,
+  italic: bool,
+  underline: bool,
+  lineThrough: bool,
+  lineHeight: f32,
+  tabSize: u32,
+}
+
+type input = {
+  value: string,
+  placeholder: string,
+  placeholderColor: Color,
+  multiline: bool,
+  readOnly: bool,
+  secure: bool,
+  mono: bool,
+  size: f32,
+  color: Color,
+  background: Color,
+  padding: f32,
+  paddingLeft: f32,
+  paddingRight: f32,
+  cornerRadius: f32,
+  borderColor: Color,
+  focusBorderColor: Color,
+  selectionColor: Color,
+  width: f32,
+  widthPercent: f32,
+  height: f32,
+  minHeight: f32,
+  flex: f32,
+  fill: bool,
+  align: TextAlign,
+  autofocus: bool,
+  submitOnEnter: bool,
+  focusNextOnSubmit: bool,
+  onChange: Text,
+  onSubmit: Text,
+  onKey: Text,
+}
+
+type svg = {
+  markup: string,
+  size: f32,
+  width: f32,
+  height: f32,
+  color: Color,
+  opacity: f32,
+}
+
+type image = {
+  src: string,
+  width: f32,
+  height: f32,
+  fill: bool,
+  cover: bool,
+  cornerRadius: f32,
+  opacity: f32,
+}

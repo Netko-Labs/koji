@@ -97,3 +97,13 @@ fn a_program_stops_before_it_goes_wrong() {
         if right { Ok(()) } else { Err(all(&run)) }
     });
 }
+
+#[test]
+fn mistakes_in_jsx_are_refused() {
+    each("jsx-refused", include_str!("cases/jsx-refused.koji"), refused);
+}
+
+#[test]
+fn jsx_shows_and_hears() {
+    each("jsx-accepted", include_str!("cases/jsx-accepted.koji"), accepted);
+}

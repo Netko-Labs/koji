@@ -1,8 +1,10 @@
 use super::Parser;
 use super::exprs::{SHIFT, at};
-use crate::ast::{Arg, Arm, ArrowBody, Expr, ExprKind, MatchPattern, TemplatePart};
+use crate::ast::{
+    Arg, Arm, ArrowBody, Expr, ExprKind, MatchPattern, Pattern, Stmt, StmtKind, TemplatePart,
+};
 use crate::diag::{Res, fail};
-use crate::lexer::{Part, Tok, lex};
+use crate::lexer::{Part, Tok, Token};
 
 impl Parser {
     pub(super) fn primary(&mut self) -> Res<Expr> {
@@ -12,6 +14,7 @@ impl Parser {
             Tok::Float(n) => ExprKind::Float(n),
             Tok::Str(s) => ExprKind::Str(s),
             Tok::Template(parts) => ExprKind::Template(template(parts)?),
+            Tok::Tag(tag) => return Self::element(*tag, line),
             Tok::Punct("(") => {
                 let inner = self.expr()?;
                 self.need(")")?;
@@ -60,7 +63,7 @@ impl Parser {
         Ok(at(line, ExprKind::Array(items)))
     }
 
-    fn comprehension(&mut self, value: Expr) -> Res<Expr> {
+    pub(super) fn comprehension(&mut self, value: Expr) -> Res<Expr> {
         self.need_word("for")?;
         let pattern = self.pattern()?;
         self.need_word("of")?;
@@ -135,16 +138,29 @@ impl Parser {
     pub(super) fn arrow(&mut self) -> Res<Expr> {
         let line = self.line();
         let params =
-            if self.eat("(") { self.list(")", Self::pattern)? } else { vec![self.pattern()?] };
+            if self.eat("(") { self.list(")", Self::taken)? } else { vec![self.pattern()?] };
         self.need("=>")?;
         Ok(at(line, ExprKind::Arrow(params, self.arrow_body()?)))
+    }
+
+    fn taken(&mut self) -> Res<Pattern> {
+        let changes = self.is_word("mut") && matches!(self.tok_at(1), Tok::Ident(_));
+        if !changes {
+            return self.pattern();
+        }
+        self.bump();
+        Ok(Pattern::Mut(self.name()?))
     }
 
     fn arrow_body(&mut self) -> Res<ArrowBody> {
         Ok(if self.is("{") {
             ArrowBody::Block(self.block()?)
         } else {
-            ArrowBody::Expr(Box::new(self.expr()?))
+            let line = self.line();
+            match self.expr_stmt()? {
+                StmtKind::Expr(value) => ArrowBody::Expr(Box::new(value)),
+                kind => ArrowBody::Block(vec![Stmt { kind, line }]),
+            }
         })
     }
 
@@ -199,15 +215,21 @@ impl Parser {
 }
 
 fn template(parts: Vec<Part>) -> Res<Vec<TemplatePart>> {
-    let mut out = Vec::new();
-    for part in parts {
-        out.push(match part {
+    let part = |part| {
+        Ok(match part {
             Part::Text(text) => TemplatePart::Text(text),
-            Part::Code(code, line) => {
-                let mut inner = Parser { tokens: lex(&code, line)?, at: 0 };
-                TemplatePart::Code(inner.expr()?)
-            }
-        });
+            Part::Code(tokens) => TemplatePart::Code(only(tokens, Parser::expr)?),
+        })
+    };
+    parts.into_iter().map(part).collect()
+}
+
+/// What tokens of their own say, all of them.
+pub(super) fn only(tokens: Vec<Token>, read: fn(&mut Parser) -> Res<Expr>) -> Res<Expr> {
+    let mut inner = Parser { tokens, at: 0 };
+    let value = read(&mut inner)?;
+    if inner.tok() != &Tok::Eof {
+        return fail(inner.line(), format!("expected `}}`, found {}", inner.found()));
     }
-    Ok(out)
+    Ok(value)
 }

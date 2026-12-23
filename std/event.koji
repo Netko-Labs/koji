@@ -1,0 +1,148 @@
+// What the host says happened: an object of plain values, one a line.
+
+const QUOTE: u8 = 34
+const BACKSLASH: u8 = 92
+const COLON: u8 = 58
+const OPENS: u8 = 123
+const CLOSES: u8 = 125
+const LIST: u8 = 91
+const LIST_END: u8 = 93
+const COMMA: u8 = 44
+const U: u8 = 117
+// What stands for half a character.
+const UNKNOWN: u32 = 0xfffd
+
+export type Event = {
+  type: string = '',
+  // The element it happened to. 0 is the window itself.
+  node: u32 = 0,
+  value: string = '',
+  x: f32 = 0,
+  y: f32 = 0,
+  hovered: bool = false,
+}
+
+export function readEvent(line: string): Event {
+  let event = Event({})
+  const bytes = line.bytes()
+  let at: usize = 1
+  while (at < bytes.length && bytes[at] == QUOTE) {
+    const [name, colon] = quoted(line, at)
+    if (colon >= bytes.length || bytes[colon] != COLON) break
+    const start = colon + 1
+    if (start < bytes.length && bytes[start] == QUOTE) {
+      const [value, end] = quoted(line, start)
+      at = end
+      match (name) {
+        'type' => event.type = value,
+        'nodeId' => event.node = value.parse() ?? 0,
+        'value' => event.value = value,
+        _ => {},
+      }
+    } else {
+      at = skipped(bytes, start)
+      const value = line[start:at]
+      match (name) {
+        'x' => event.x = value.parse() ?? 0,
+        'y' => event.y = value.parse() ?? 0,
+        'hovered' => event.hovered = value == 'true',
+        _ => {},
+      }
+    }
+    at += 1
+  }
+  return event
+}
+
+// Where a value that is not text ends.
+function skipped(bytes: u8[], start: usize): usize {
+  let depth: usize = 0
+  let text = false
+  let at = start
+  while (at < bytes.length) {
+    const byte = bytes[at]
+    if (text) {
+      if (byte == BACKSLASH) at += 1
+      if (byte == QUOTE) text = false
+    } else if (byte == QUOTE) {
+      text = true
+    } else if (byte == OPENS || byte == LIST) {
+      depth += 1
+    } else if (depth == 0 && (byte == COMMA || byte == CLOSES)) {
+      return at
+    } else if (byte == CLOSES || byte == LIST_END) {
+      depth -= 1
+    }
+    at += 1
+  }
+  return bytes.length
+}
+
+// The text that opens at `start`, and where what follows it is.
+function quoted(line: string, start: usize): [string, usize] {
+  const bytes = line.bytes()
+  let out: u8[] = []
+  let at = start + 1
+  let from = at
+  while (at < bytes.length && bytes[at] != QUOTE) {
+    if (bytes[at] != BACKSLASH || at + 1 >= bytes.length) {
+      at += 1
+      continue
+    }
+    out.append(bytes[from:at])
+    if (bytes[at + 1] == U) {
+      const code = hex(bytes, at + 2)
+      at += 6
+      const other = 0xd800 <= code < 0xdc00 ? low(bytes, at) : null
+      if (other != null) {
+        at += 6
+        encode(0x10000 + ((code & 0x3ff) << 10 | other & 0x3ff), mut out)
+      } else {
+        encode(0xd800 <= code < 0xe000 ? UNKNOWN : code, mut out)
+      }
+    } else {
+      out.push(match (bytes[at + 1]) { 110 => 10, 116 => 9, 114 => 13, 98 => 8, 102 => 12, other => other })
+      at += 2
+    }
+    from = at
+  }
+  const end = min(at, bytes.length)
+  out.append(bytes[min(from, end):end])
+  return [isText(out) ? __text(out).clone() : '', end + 1]
+}
+
+// The second half of a character that takes two.
+function low(bytes: u8[], at: usize): u32 | null {
+  if (at + 6 > bytes.length || bytes[at] != BACKSLASH || bytes[at + 1] != U) return null
+  const code = hex(bytes, at + 2)
+  return 0xdc00 <= code < 0xe000 ? code : null
+}
+
+function hex(bytes: u8[], at: usize): u32 {
+  let code: u32 = 0
+  for (const i of at..min(at + 4, bytes.length)) {
+    const byte = u32(bytes[i])
+    const digit = byte <= 57 ? byte & 15 : (byte & 7) + 9
+    code = code << 4 | digit
+  }
+  return code
+}
+
+function encode(code: u32, mut out: u8[]) {
+  const last = u8(0x80 | code & 63)
+  if (code < 0x80) {
+    out.push(u8(code))
+  } else if (code < 0x800) {
+    out.push(u8(0xc0 | code >> 6))
+    out.push(last)
+  } else {
+    if (code < 0x10000) {
+      out.push(u8(0xe0 | code >> 12))
+    } else {
+      out.push(u8(0xf0 | code >> 18 & 7))
+      out.push(u8(0x80 | code >> 12 & 63))
+    }
+    out.push(u8(0x80 | code >> 6 & 63))
+    out.push(last)
+  }
+}
