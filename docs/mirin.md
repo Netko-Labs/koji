@@ -3,8 +3,8 @@
 One kernel, `examples/paint-order.koji`, in place of the insides of sumi's
 `BoundsTree`: the structure that says what is painted over what. 144 lines of
 Koji, tests included, and about 120 of Rust around them, where there were about
-425. The API and its tests are the same. It lives on mirin's branch
-`experiment/lang-kernels`, not on `main`.
+425. The API and its tests are the same. It is an experiment on
+a branch that was never published, `experiment/lang-kernels`, and not in mirin.
 
 That branch still has what v0 made of the kernel, which was Rust. The language was
 called Kome then, and the branch and the tag `v0` still say so. The two tables
