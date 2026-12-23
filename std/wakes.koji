@@ -1,0 +1,112 @@
+// What wakes an app besides its window: `every` and `onTick`, `file` and
+// `onReady`. Each is as good as the element it is written on, and gone with it.
+
+import { Event } from 'std/event'
+import { now } from 'std/time'
+
+const NOBODY: u32 = 0
+
+type Timer = { id: u32, every: f64, due: f64 | null = null }
+type File = { id: u32, file: i32 }
+
+type Poll = { file: i32, wants: i16 = 1, got: i16 = 0 }
+
+extern function poll(mut files: Poll[], count: usize, millis: i32): i32
+
+export class Wakes {
+  timers: Timer[]
+  files: File[]
+  // Who is looked at first, so that a file that always has more lets others by.
+  turn: usize = 0
+  // The one there is something to read in.
+  ready: File | null = null
+
+  // Not above 0, or no number at all, is never.
+  every(id: u32, millis: f32 | null) {
+    const every = f64(millis ?? 0)
+    for (const [i, timer] of this.timers.entries()) {
+      if (timer.id != id) continue
+      if (timer.every == every) return
+      this.timers.remove(i)
+      break
+    }
+    if (!(every > 0)) return
+    for (mut timer of this.timers) {
+      if (timer.id == NOBODY && timer.every == every) {
+        timer.id = id
+        return
+      }
+    }
+    this.timers.push({ id, every })
+  }
+
+  // Everything is about to be shown anew, under other ids. A timer that comes
+  // back goes on from where it was.
+  forget() {
+    for (mut timer of this.timers) timer.id = NOBODY
+    this.files.clear()
+  }
+
+  file(id: u32, file: i32 | null) {
+    for (const [i, known] of this.files.entries()) {
+      if (known.id == id) {
+        this.files.remove(i)
+        break
+      }
+    }
+    if (file != null) this.files.push({ id, file })
+  }
+
+  // Milliseconds until the first timer. One that is new counts from here.
+  wait(at: f64): f64 | null {
+    let first: f64 | null = null
+    for (mut timer of this.timers) {
+      const due = timer.due ?? at + timer.every
+      timer.due = due
+      if (first == null || due < first) first = due
+    }
+    return first != null ? max(first - at, 0) : null
+  }
+
+  // The element whose timer has been due for longest. Ones it missed, asleep
+  // or busy, are not made up for.
+  rings(at: f64): u32 | null {
+    let first: usize | null = null
+    let since = at
+    for (const [i, timer] of this.timers.entries()) {
+      const due = timer.due ?? Infinity
+      if (due > since) continue
+      first = i
+      since = due
+    }
+    if (first == null) return null
+    const { id, every } = this.timers[first]
+    this.timers[first].due = since + (floor((at - since) / every) + 1) * every
+    return id
+  }
+
+  // Until one of `others` can be read, or `next` has something. Which can.
+  sleep(others: i32[]): bool[] {
+    let files = [Poll({ file }) for file of others]
+    for (const { file } of this.files) files.push({ file })
+    const wait = this.wait(now())
+    const some = poll(mut files, files.length, wait != null ? i32(min(ceil(wait), 1e9)) : -1)
+    this.ready = null
+    this.turn += 1
+    for (const i of 0..this.files.length) {
+      const at = (i + this.turn) % this.files.length
+      if (some > 0 && files[others.length + at].got != 0) {
+        this.ready = this.files[at]
+        break
+      }
+    }
+    return [some > 0 && file.got != 0 for file of files[:others.length]]
+  }
+
+  // What the app has to hear, one thing at a time.
+  next(): Event | null {
+    if (const { id } = replace(mut this.ready, null)) return Event({ type: 'ready', node: id })
+    const id = this.rings(now())
+    return id != null ? Event({ type: 'tick', node: id }) : null
+  }
+}

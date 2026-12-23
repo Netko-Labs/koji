@@ -16,6 +16,8 @@ type Press = {}
 type Hover = { hovered: bool }
 type Point = { x: f32, y: f32 }
 type Text = { value: string }
+type Tick = {}
+type Ready = {}
 
 type view = {
   direction: Direction,
@@ -84,6 +86,12 @@ type view = {
   onPress: Press,
   onHover: Hover,
   onContextMenu: Point,
+  // Milliseconds between one `onTick` and the next.
+  every: f32,
+  onTick: Tick,
+  // A file, a pipe or a socket, and when there is something to read in it.
+  file: i32,
+  onReady: Ready,
 }
 
 type text = {

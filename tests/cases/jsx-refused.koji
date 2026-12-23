@@ -137,3 +137,13 @@ function Row(node: Node): Element {
 function rows(node: Node): Element {
   return <view><Row node={node} /></view>
 }
+// === how often, and nothing to do
+import { Element } from 'std/ui'
+function clock(): Element {
+  return <view every={1000} /> // ! `every` is nothing without `onTick`
+}
+// === something to do, and never
+import { Element } from 'std/ui'
+function pipe(mut read: bool): Element {
+  return <view onReady={() => read = true} /> // ! `onReady` is nothing without `file`
+}

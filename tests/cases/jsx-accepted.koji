@@ -229,3 +229,134 @@ test 'it' {
   show(mut app, mut ui)
   assert ui.sent().length == 0
 }
+// === a text is hashed as the host does it
+import { textHash } from 'std/fields'
+test 'it' {
+  assert textHash('') == 0x811c9dc5
+  assert textHash('a') == 0xe40c292c
+  assert textHash('héé €') == 1641763557
+  assert textHash('🍚!') == 1357965590
+}
+// === what is typed and what the app writes cross
+import { Element, Ui, show, hear } from 'std/ui'
+import { Event } from 'std/event'
+import { textHash } from 'std/fields'
+class Line {
+  text: string
+  heard: u32
+  render(): Element {
+    return <view><Field text={this.text} onText={(text) => this.take(text)} /></view>
+  }
+  take(text: string) {
+    this.heard += 1
+    this.text = text.replaceAll('x', '')
+  }
+}
+function Field(text: string, onText: (text: string) => void): Element {
+  return <view><input value={text} onChange={onText} /></view>
+}
+function typed(text: string, over: string): Event {
+  return { type: 'change', node: 3, value: text, over: textHash(over) }
+}
+test 'it' {
+  let app = new Line()
+  let ui = new Ui()
+  ui.kept.fields.rebases = true
+  show(mut app, mut ui)
+  assert !ui.sent().includes('baseHash')
+  // Its own text comes back, over itself: nothing for the field to do.
+  hear(mut app, mut ui, typed('1', ''))
+  assert ui.sent().includes(`"value":"1","baseHash":${textHash('1')}}`)
+  // The app writes, and a key pressed before that was known is not for it.
+  app.text = '17'
+  show(mut app, mut ui)
+  assert ui.sent().includes(`"value":"17","baseHash":${textHash('1')}}`)
+  hear(mut app, mut ui, typed('1*', '1'))
+  assert app.text == '17' && app.heard == 1 && ui.sent().length == 0
+  // The host has typed it again.
+  hear(mut app, mut ui, typed('17*', '17'))
+  assert app.text == '17*' && app.heard == 2
+  // The app stays as it is, and what the field holds is not that.
+  hear(mut app, mut ui, typed('17*x', '17*'))
+  assert app.text == '17*'
+  assert ui.sent().includes(`"value":"17*","baseHash":${textHash('17*x')},"revision":1}`)
+  show(mut app, mut ui)
+  assert ui.sent().length == 0
+}
+// === a timer is as good as its element
+import { Element, Ui, show, hear } from 'std/ui'
+class Clock {
+  ticks: u32
+  on: bool = true
+  pace: f32 = 100
+  render(): Element {
+    return (
+      <view every={1000} onTick={() => this.ticks += 1}>
+        {this.on && <view every={this.pace} onTick={() => this.ticks += 100}><text>on</text></view>}
+      </view>
+    )
+  }
+}
+function pass(mut clock: Clock, mut ui: Ui, at: f64) {
+  while (const id = ui.kept.wakes.rings(at)) hear(mut clock, mut ui, { type: 'tick', node: id })
+}
+test 'it' {
+  let clock = new Clock()
+  let ui = new Ui()
+  show(mut clock, mut ui)
+  assert !ui.sent().includes('every') && !ui.sent().includes('onTick')
+  assert ui.kept.wakes.wait(5000) == 100
+  pass(mut clock, mut ui, 5099)
+  assert clock.ticks == 0
+  pass(mut clock, mut ui, 5100)
+  assert clock.ticks == 100
+  // A long sleep is one tick of each, and then on the beat again.
+  pass(mut clock, mut ui, 6030)
+  assert clock.ticks == 201
+  assert ui.kept.wakes.wait(6030) == 70
+  // All of it anew, under other ids: the beat goes on.
+  ui.forget()
+  show(mut clock, mut ui)
+  assert ui.kept.wakes.wait(6040) == 60
+  pass(mut clock, mut ui, 6100)
+  assert clock.ticks == 301
+  // Another pace starts from here, and none is never.
+  clock.pace = 30
+  show(mut clock, mut ui)
+  assert ui.kept.wakes.wait(6100) == 30
+  clock.pace = 0
+  show(mut clock, mut ui)
+  assert ui.kept.wakes.wait(6100) == 900
+  clock.pace = 10
+  show(mut clock, mut ui)
+  assert ui.kept.wakes.wait(6100) == 10
+  // Gone with its element.
+  clock.on = false
+  show(mut clock, mut ui)
+  pass(mut clock, mut ui, 6200)
+  assert clock.ticks == 301 && ui.kept.wakes.timers.length == 1
+}
+// === what was written on elements that are gone goes too
+import { Element, Ui, show, hear } from 'std/ui'
+class App {
+  round: u32
+  render(): Element {
+    return (
+      <view>
+        <input value="stays" onChange={(_) => {}} />
+        {(0..20).map((i) => <input key={this.round * 100 + u32(i)} value={`${i}`} />)}
+        {(0..20).map((i) => <view key={this.round * 100 + u32(i)} every={1000} onTick={() => {}} />)}
+      </view>
+    )
+  }
+}
+test 'it' {
+  let app = new App()
+  let ui = new Ui()
+  for (const round of 0..50) {
+    app.round = u32(round)
+    show(mut app, mut ui)
+    assert ui.kept.count() < 200
+  }
+  assert ui.kept.fields.all[0].text == 'stays'
+}

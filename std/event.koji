@@ -20,6 +20,10 @@ export type Event = {
   x: f32 = 0,
   y: f32 = 0,
   hovered: bool = false,
+  // The hash of the text that `value` was typed over.
+  over: u32 | null = null,
+  // Whether the host does what `std/fields` needs of it.
+  rebase: bool = false,
 }
 
 export function readEvent(line: string): Event {
@@ -46,6 +50,8 @@ export function readEvent(line: string): Event {
         'x' => event.x = value.parse() ?? 0,
         'y' => event.y = value.parse() ?? 0,
         'hovered' => event.hovered = value == 'true',
+        'baseHash' => event.over = value.parse(),
+        'rebase' => event.rebase = value == 'true',
         _ => {},
       }
     }

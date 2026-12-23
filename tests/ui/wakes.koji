@@ -1,0 +1,41 @@
+// Ticks, and hears of what one of them writes down a pipe.
+
+import { Lines } from 'std/lines'
+import { Element } from 'std/ui'
+import { run } from 'std/window'
+
+extern function pipe(mut ends: i32[]): i32
+extern function write(file: i32, from: string, size: usize): isize
+
+class App {
+  from: Lines
+  to: i32
+  ticks: u32
+
+  render(): Element {
+    return (
+      <view every={10} onTick={() => this.tick()}>
+        <view file={this.from.file} onReady={() => this.hear()} />
+      </view>
+    )
+  }
+
+  private tick() {
+    this.ticks += 1
+    if (this.ticks == 3) write(this.to, 'from tick 3\n', 12)
+    if (this.ticks == 12) console.log('it ticked until the end')
+  }
+
+  private hear() {
+    for (const line of this.from.more() ?? []) console.log(`read: ${line}`)
+  }
+}
+
+function main() {
+  let ends: i32[] = [0, 0]
+  pipe(mut ends)
+  let app = new App()
+  app.from.file = ends[0]
+  app.to = ends[1]
+  run(app, host: 'tests/ui/silent-host.sh')
+}
