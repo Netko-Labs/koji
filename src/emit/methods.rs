@@ -45,6 +45,7 @@ impl Emit {
                 let args = self.key_args(args, &of, rust == "insert")?;
                 Ok(Out::own(format!("{}.{rust}({args})", out.code), if name == "clear" { Ty::Unit } else { Ty::Bool }))
             }
+            Ty::Str if name == "clone" => Ok(Out::own(format!("{}.to_string()", out.code), Ty::Str)),
             _ => {
                 let args = self.rust_args(args)?;
                 let ty = match name {

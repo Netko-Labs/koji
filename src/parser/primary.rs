@@ -26,10 +26,10 @@ impl Parser {
                 "null" | "undefined" => ExprKind::Null,
                 "this" => ExprKind::This,
                 "new" => {
-                    let name = self.name()?;
+                    let ty = self.ty_atom()?;
                     self.need("(")?;
                     self.need(")")?;
-                    ExprKind::New(name)
+                    ExprKind::New(ty)
                 }
                 "match" if self.is("(") => return self.match_expr(line),
                 _ => ExprKind::Name(word),

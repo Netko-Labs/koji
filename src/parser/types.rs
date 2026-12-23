@@ -61,7 +61,7 @@ impl Parser {
         })
     }
 
-    fn ty_atom(&mut self) -> Res<Ty> {
+    pub(super) fn ty_atom(&mut self) -> Res<Ty> {
         if self.eat("[") {
             return Ok(Ty::Tuple(self.list("]", Self::ty)?));
         }

@@ -39,10 +39,7 @@ impl Emit {
                 Ok(Out { code: format!("(&{})", part.code), view: View::Ref, ty: part.ty })
             }
             ExprKind::Call(callee, args) => self.call(callee, args, want, line),
-            ExprKind::New(class) if self.env.structs.contains_key(class) => {
-                Ok(Out::own(format!("{class}::new()"), Ty::Named(class.clone(), vec![])))
-            }
-            ExprKind::New(class) => Ok(Out::unknown(format!("{class}::new()"))),
+            ExprKind::New(ty) => self.new_value(ty, want, line),
             ExprKind::Not(of) => self.not(of),
             ExprKind::Neg(of) => {
                 let out = self.emit_expr(of, want)?;

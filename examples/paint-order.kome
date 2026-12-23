@@ -1,0 +1,144 @@
+// What a frame has drawn so far, asked one thing: what is the highest key
+// among the boxes this new one overlaps?
+//
+// Boxes arrive in paint order, and neighbours in paint order are neighbours on
+// screen. So nothing searches for a good place to put one: it goes next, eight
+// to a block, and eight blocks to a block above. Each lane knows the bounds
+// and the highest key of all that is under it.
+
+const WIDTH = 8
+
+export type Rect = { x0: f32, y0: f32, x1: f32, y1: f32 }
+
+// Overlaps nothing, and joined with a rect it is that rect.
+const NOTHING: Rect = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+
+type Block = {
+  rects: soa Rect[WIDTH] = NOTHING,
+  keys: u32[WIDTH] = 0,
+}
+
+type Visit = { level: u32, block: u32, key: u32 }
+
+function overlaps(a: Rect, b: Rect): bool {
+  return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
+}
+
+function join(a: Rect, b: Rect): Rect {
+  return { x0: min(a.x0, b.x0), y0: min(a.y0, b.y0), x1: max(a.x1, b.x1), y1: max(a.y1, b.y1) }
+}
+
+function cover(block: Block): Rect {
+  const b = block.rects
+  return { x0: min(b.x0), y0: min(b.y0), x1: max(b.x1), y1: max(b.y1) }
+}
+
+export class PaintOrder {
+  levels: Block[][]
+  height: usize = 0
+  count: usize = 0
+  top: Rect = NOTHING
+  topKey: u32 = 0
+  visits: Visit[]
+
+  clear() {
+    for (mut level of this.levels) level.clear()
+    this.height = 0
+    this.count = 0
+    this.top = NOTHING
+    this.topKey = 0
+  }
+
+  // 0 when it overlaps nothing.
+  highestUnder(q: Rect): u32 {
+    if (this.count == 0) return 0
+    if (overlaps(q, this.top)) return this.topKey
+    let best: u32 = 0
+    this.visits.clear()
+    this.visits.push({ level: u32(this.height - 1), block: 0, key: this.topKey })
+    while (const visit = this.visits.pop()) {
+      if (visit.key <= best) continue
+      const { rects, keys } = this.levels[visit.level][visit.block]
+      const hit = rects.x0 < q.x1 && rects.x1 > q.x0 && rects.y0 < q.y1 && rects.y1 > q.y0 && keys > best
+      if (visit.level == 0) {
+        best = max(best, max(hit ? keys : 0))
+        continue
+      }
+      // Popped last to first: what was painted later is likely on top.
+      for (const lane of hit) {
+        this.visits.push({ level: visit.level - 1, block: visit.block * WIDTH + u32(lane), key: keys[lane] })
+      }
+    }
+    return best
+  }
+
+  insert(rect: Rect, key: u32) {
+    if (key > this.topKey) {
+      this.top = rect
+      this.topKey = key
+    }
+    let at = this.count
+    this.count += 1
+    for (const depth of 0..this.height) {
+      at = this.widen(depth, at, rect, key)
+    }
+    // The level on top is one block. A second one needs a level above both.
+    if (this.height == 0 || at > 0) this.grow(rect, key)
+  }
+
+  // Joins `rect` into lane `at` of a level. Gives the block it is in.
+  private widen(depth: usize, at: usize, rect: Rect, key: u32): usize {
+    const level = mut this.levels[depth]
+    const [block, lane] = [at / WIDTH, at % WIDTH]
+    if (block == level.length) level.push(Block({}))
+    const into = mut level[block]
+    into.rects[lane] = join(into.rects[lane], rect)
+    into.keys[lane] = max(into.keys[lane], key)
+    return block
+  }
+
+  private grow(rect: Rect, key: u32) {
+    const depth = this.height
+    if (depth == this.levels.length) this.levels.push([])
+    this.height += 1
+    if (depth == 0) {
+      this.widen(0, 0, rect, key)
+      return
+    }
+    const first = this.levels[depth - 1][0]
+    const [bounds, highest] = [cover(first), max(first.keys)]
+    this.widen(depth, 0, bounds, highest)
+    this.widen(depth, 1, rect, key)
+  }
+}
+
+test 'overlapping rects stack and separate ones do not' {
+  let order = new PaintOrder()
+  order.insert({ x0: 0, y0: 0, x1: 10, y1: 10 }, 5)
+  order.insert({ x0: 5, y0: 5, x1: 15, y1: 15 }, 9)
+  assert order.highestUnder({ x0: 1, y0: 1, x1: 2, y1: 2 }) == 5
+  assert order.highestUnder({ x0: 6, y0: 6, x1: 7, y1: 7 }) == 9
+  assert order.highestUnder({ x0: 10, y0: 0, x1: 20, y1: 5 }) == 0
+}
+
+test 'it agrees with asking every rect' {
+  let seed: u32 = 7
+  for (const boxes of [1, 8, 9, 64, 65, 600]) {
+    let order = new PaintOrder()
+    let all: Rect[] = []
+    let keys: u32[] = []
+    for (const _ of 0..boxes) {
+      let sides: f32[] = []
+      for (const _ of 0..4) {
+        seed = seed * 48271 % 65537
+        sides.push(f32(seed % 200))
+      }
+      const rect = Rect({ x0: sides[0], y0: sides[1], x1: sides[0] + sides[2] / 4, y1: sides[1] + sides[3] / 4 })
+      const expected = max(k for [b, k] of zip(all, keys) if overlaps(b, rect)) ?? 0
+      assert order.highestUnder(rect) == expected
+      order.insert(rect, expected + 1)
+      all.push(rect)
+      keys.push(expected + 1)
+    }
+  }
+}

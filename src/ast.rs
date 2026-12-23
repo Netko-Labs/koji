@@ -123,7 +123,7 @@ pub enum ExprKind {
     Index(Box<Expr>, Box<Expr>),
     Slice(Box<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
     Call(Box<Expr>, Vec<Arg>),
-    New(String),
+    New(Ty),
     Not(Box<Expr>),
     Neg(Box<Expr>),
     Binary(&'static str, Box<Expr>, Box<Expr>),

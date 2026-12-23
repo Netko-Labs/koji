@@ -1,10 +1,25 @@
-use super::names::{pascal, snake};
+use super::names::{rust_ty, pascal, snake};
 use super::{Emit, Out, View};
 use crate::ast::{Expr, ExprKind, TemplatePart};
 use crate::diag::{Res, fail, fail_with};
 use crate::types::Ty;
 
 impl Emit {
+    pub(super) fn new_value(&mut self, ty: &Ty, want: Option<&Ty>, line: u32) -> Res<Out> {
+        Ok(match ty {
+            Ty::Map(..) | Ty::Set(_) => Out::own(format!("<{}>::default()", rust_ty(ty)), ty.clone()),
+            Ty::Named(name, args) if args.is_empty() && matches!(name.as_str(), "Map" | "Set") => match want {
+                Some(want @ (Ty::Map(..) | Ty::Set(_))) => return self.new_value(want, None, line),
+                _ => return fail_with(line, "nothing says what goes in it", format!("write `new {name}<...>()`")),
+            },
+            Ty::Named(name, _) if self.env.structs.contains_key(name) => {
+                Out::own(format!("{name}::new()"), ty.clone())
+            }
+            Ty::Named(..) => Out::unknown(format!("<{}>::new()", rust_ty(ty))),
+            _ => return fail(line, format!("{} is not a class", ty.show())),
+        })
+    }
+
     pub(super) fn number(&self, literal: &ExprKind, want: Option<&Ty>) -> Out {
         let want = match want {
             Some(Ty::Num(n) | Ty::Lanes(n, _)) => Some(*n),
@@ -104,6 +119,9 @@ impl Emit {
         want: Option<&Ty>,
         line: u32,
     ) -> Res<Out> {
+        if let Some(Ty::Soa(row, Some(_))) = want {
+            return self.object(fields, rest, Some(&Ty::Named(row.clone(), vec![])), line);
+        }
         let Some(Ty::Named(name, args)) = want else {
             return fail_with(
                 line,
