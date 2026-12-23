@@ -68,6 +68,25 @@ struct Func {
     module: usize,
 }
 
+/// What clang is given.
+pub struct Module {
+    pub text: String,
+    /// `main`, or what C may call.
+    pub exported: Vec<Exported>,
+}
+
+pub struct Exported {
+    pub ret: String,
+    pub name: String,
+    pub params: String,
+}
+
+impl Exported {
+    pub fn head(&self) -> String {
+        format!("define {} @{}({})", self.ret, quoted(&self.name), self.params)
+    }
+}
+
 /// What a function gives back, and how.
 #[derive(Default, Clone)]
 struct Ty_(Option<Ty>);
@@ -84,11 +103,12 @@ pub struct Gen<'a> {
     waiting: VecDeque<(Glue, usize)>,
     closures: VecDeque<(crate::hir::Closure, Vec<LocalId>, Vec<Local>, usize)>,
     declared: HashSet<String>,
+    exported: Vec<Exported>,
     f: Func,
 }
 
 /// The whole program as one LLVM module.
-pub fn generate(checked: &Checked, paths: Vec<String>) -> String {
+pub fn generate(checked: &Checked, paths: Vec<String>) -> Module {
     let mut g = Gen {
         checked,
         paths,
@@ -101,6 +121,7 @@ pub fn generate(checked: &Checked, paths: Vec<String>) -> String {
         waiting: VecDeque::new(),
         closures: VecDeque::new(),
         declared: runtime::DECLARED.iter().map(|name| name.to_string()).collect(),
+        exported: Vec::new(),
         f: Func::default(),
     };
     for at in 0..checked.globals.len() {
@@ -116,7 +137,8 @@ pub fn generate(checked: &Checked, paths: Vec<String>) -> String {
     while let Some((glue, id)) = g.waiting.pop_front() {
         g.write_glue(&glue, id);
     }
-    format!("{}\n{}\n{}\n{}", runtime::RUNTIME, g.types, g.globals, g.functions)
+    let text = format!("{}\n{}\n{}\n{}", runtime::RUNTIME, g.types, g.globals, g.functions);
+    Module { text, exported: g.exported }
 }
 
 impl Gen<'_> {

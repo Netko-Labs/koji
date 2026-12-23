@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use super::layout::HEADER;
-use super::{Func, Gen, quoted};
+use super::{Exported, Func, Gen, quoted};
 use crate::check::{Checked, ERR, Export, Main, Shape};
 use crate::types::Ty;
 
@@ -38,15 +38,19 @@ impl Gen<'_> {
             None => self.line(format!("call void @{symbol}()")),
         }
         self.line("ret i32 0");
-        self.finish("define i32 @main()");
+        self.finish("i32", "main", "");
     }
 
-    fn finish(&mut self, head: &str) {
+    fn finish(&mut self, ret: &str, name: &str, params: &str) {
+        let way = Exported { ret: ret.into(), name: name.into(), params: params.into() };
         let _ = writeln!(
             self.functions,
-            "{head} nounwind {{\n{}  br label %start\nstart:\n{}}}\n",
-            self.f.entry, self.f.body
+            "{} nounwind {{\n{}  br label %start\nstart:\n{}}}\n",
+            way.head(),
+            self.f.entry,
+            self.f.body
         );
+        self.exported.push(way);
     }
 
     pub fn exports(&mut self) {
@@ -59,7 +63,7 @@ impl Gen<'_> {
             self.drop_value("%it", &ty);
             self.line("call void @free(ptr %it)");
             self.line("ret void");
-            self.finish(&format!("define void @{}_free(ptr noundef %it)", ty.show()));
+            self.finish("void", &format!("{}_free", ty.show()), "ptr noundef %it");
         }
     }
 
@@ -126,7 +130,7 @@ impl Gen<'_> {
             ty => format!("ret {ty} {back}"),
         });
         let c = if ret_ty == "ptr" { "ptr".into() } else { self.c_ret(&ret) };
-        self.finish(&format!("define {c} @{}({})", quoted(&export.name), heads.join(", ")));
+        self.finish(&c, &export.name, &heads.join(", "));
     }
 
     fn c_ret(&self, ty: &Ty) -> String {
