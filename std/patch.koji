@@ -4,7 +4,6 @@
 import { escape } from 'std/json'
 
 const OPENS: u8 = 91
-const OBJECT: u8 = 123
 
 export class Patch {
   out: string
@@ -14,6 +13,8 @@ export class Patch {
   fresh: bool = false
   // The id of the element being written.
   id: u32 = 0
+  // Where the object that `opens` began starts.
+  corner: usize = 0
 
   clear() {
     this.out.clear()
@@ -69,13 +70,22 @@ export class Patch {
     this.out.append(`${this.id}"`)
   }
 
-  // `,"name":` and maybe a value, without the comma where it comes first.
-  named(text: string) {
-    const first = this.out.bytes().last() == OBJECT
-    this.out.append(text[first ? 1 : 0:])
+  raw(text: string) {
+    this.out.append(text)
   }
 
-  raw(text: string) {
+  // An object in which each says its comma before it, the first one too.
+  opens(text: string) {
+    this.out.append(text)
+    this.corner = this.out.length
+  }
+
+  shuts(text: string) {
+    if (this.out.length > this.corner) {
+      const all = this.out[this.corner + 1:].clone()
+      this.out.truncate(this.corner)
+      this.out.append(all)
+    }
     this.out.append(text)
   }
 
@@ -98,22 +108,17 @@ export class Patch {
   // The host reads no NaN and no infinity, so the prop is left out.
   number<T extends Number>(name: string, value: T | null) {
     if (const n = value) {
-      if (n - n != 0) return
-      this.named(name)
-      this.out.append(`${n}`)
+      if (n - n == 0) this.out.append(`${name}${n}`)
     }
   }
 
   flag(name: string, value: bool | null) {
-    if (const on = value) {
-      this.named(name)
-      this.out.append(`${on}`)
-    }
+    if (const on = value) this.out.append(`${name}${on}`)
   }
 
   string(name: string, value: string | null) {
     if (const text = value) {
-      this.named(name)
+      this.out.append(name)
       this.out.append('"')
       escape(text, mut this.out)
       this.out.append('"')

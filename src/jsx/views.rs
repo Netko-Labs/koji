@@ -102,9 +102,10 @@ impl Lower {
         }
         let access = format!("\"access\":{{{}", fixed.join(","));
         if !moving.is_empty() {
-            said.say(at, "raw", vec![at.text(format!(",{access}"))]);
+            let around = if fixed.is_empty() { ["opens", "shuts"] } else { ["raw", "raw"] };
+            said.say(at, around[0], vec![at.text(format!(",{access}"))]);
             said.write.extend(moving);
-            said.say(at, "raw", vec![at.text("}")]);
+            said.say(at, around[1], vec![at.text("}")]);
         } else if !fixed.is_empty() {
             head.push_str(&format!("{access}}},"));
         }
@@ -202,7 +203,7 @@ impl Lower {
         out.push(at.keep(&name, Some(Ty::Bool), cond));
         said.mix(at, &name);
         let raw =
-            |text: String| vec![at.stmt(StmtKind::Expr(at.patch("named", vec![at.text(text)])))];
+            |text: String| vec![at.stmt(StmtKind::Expr(at.patch("raw", vec![at.text(text)])))];
         let (cond, other) = (Cond::Test(at.name(name)), Some(raw(b)));
         said.write.push(at.stmt(StmtKind::If { cond, then: raw(a), other }));
     }
