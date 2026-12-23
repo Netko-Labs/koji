@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use kome::{Cpu, Kind, Options};
+use koji::{Cpu, Kind, Options};
 
-const USAGE: &str = "usage: kome run   FILE.kome   compile and run it
-       kome test  FILE.kome   run its tests
-       kome check FILE.kome   look for mistakes only
-       kome build FILE.kome   write a program next to it
+const USAGE: &str = "usage: koji run   FILE.koji   compile and run it
+       koji test  FILE.koji   run its tests
+       koji check FILE.koji   look for mistakes only
+       koji build FILE.koji   write a program next to it
 
 to build:
        -o OUT                 write it there
@@ -63,12 +63,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
 
 fn command(what: &str, args: &Args) -> Result<ExitCode, String> {
     match what {
-        "check" => kome::check(&args.file).map(|()| ExitCode::SUCCESS),
+        "check" => koji::check(&args.file).map(|()| ExitCode::SUCCESS),
         "run" => run(args, Kind::Program),
         "test" => run(args, Kind::Tests),
         "build" => {
             let out = args.out.clone().unwrap_or_else(|| beside(&args.file, args.options.kind));
-            for path in kome::build(&args.file, &out, &args.options)? {
+            for path in koji::build(&args.file, &out, &args.options)? {
                 println!("{}", path.display());
             }
             Ok(ExitCode::SUCCESS)
@@ -89,8 +89,8 @@ fn beside(file: &Path, kind: Kind) -> PathBuf {
 /// For this machine alone, so with all that it can do.
 fn run(args: &Args, kind: Kind) -> Result<ExitCode, String> {
     let options = Options { kind, cpu: Cpu::Native, ..args.options.clone() };
-    let program = std::env::temp_dir().join(format!("kome-run-{}", std::process::id()));
-    kome::build(&args.file, &program, &options)?;
+    let program = std::env::temp_dir().join(format!("koji-run-{}", std::process::id()));
+    koji::build(&args.file, &program, &options)?;
     let status = Command::new(&program).status();
     let _ = std::fs::remove_file(&program);
     let status = status.map_err(|e| format!("{}: {e}", program.display()))?;

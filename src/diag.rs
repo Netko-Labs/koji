@@ -1,4 +1,4 @@
-/// A problem in a `.kome` file, with what to write instead when we know.
+/// A problem in a `.koji` file, with what to write instead when we know.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diag {
     /// Which file, once somebody who knows has said so.

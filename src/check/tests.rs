@@ -1,4 +1,4 @@
-//! `kome test`: every `test` becomes a function, and one more runs them.
+//! `koji test`: every `test` becomes a function, and one more runs them.
 
 use std::fmt::Write;
 use std::rc::Rc;

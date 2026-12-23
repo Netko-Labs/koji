@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-  A[.kome] --> B[parser] --> C[checker] --> D[hir] --> E[own] --> F[llvm] --> G[LLVM text] --> H[clang] --> I[program or .a + .h]
+  A[.koji] --> B[parser] --> C[checker] --> D[hir] --> E[own] --> F[llvm] --> G[LLVM text] --> H[clang] --> I[program or .a + .h]
 ```
 
 | Folder | What it does |
@@ -11,7 +11,7 @@ flowchart LR
 | `src/check` | names, types, generics, `match`, and every shortcut written out. Leaves `hir`: all types known, and each use of a place says if it copies, moves, clones or borrows |
 | `src/own` | who owns what. Reads `hir`, changes nothing |
 | `src/llvm` | `hir` to LLVM's text |
-| `std` | the library, in Kome |
+| `std` | the library, in Koji |
 
 ## Ownership
 
@@ -41,7 +41,7 @@ library stands on libc. The compiler is written in Rust; its output has none.
 
 ## Tests
 
-`tests/cases/*.kome` are programs, with `// !` and the complaint on the line that
+`tests/cases/*.koji` are programs, with `// !` and the complaint on the line that
 is wrong. Those that are right run twice: optimized, and with `--sanitize`, which
 finds memory mistakes and leaks. Floats are compared with Rust's, printed and
 read, bit by bit.

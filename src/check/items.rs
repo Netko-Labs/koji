@@ -118,7 +118,7 @@ impl Checker<'_> {
             None => decl.ast.name.clone(),
         };
         let symbol =
-            if decl.is_extern { decl.ast.name.clone() } else { format!("kome.{shown}.{fun}") };
+            if decl.is_extern { decl.ast.name.clone() } else { format!("koji.{shown}.{fun}") };
         self.out.push(Fun {
             symbol,
             module: decl.module,

@@ -1,10 +1,10 @@
-//! A Kome library as C sees it.
+//! A Koji library as C sees it.
 
-mod kome;
+mod koji;
 
 use std::process::Command;
 
-use kome::{kome, scratch};
+use koji::{koji, scratch};
 
 const USES_A_CLASS: &str = r#"
 #include "paint-order.h"
@@ -69,11 +69,11 @@ int main(int count, char **args) {
 "#;
 
 #[test]
-fn a_c_program_uses_a_kome_class() {
+fn a_c_program_uses_a_koji_class() {
     let dir = scratch("class");
     let archive = dir.join("libpaint.a");
     let built =
-        kome(&["build", "examples/paint-order.kome", "--lib", "-o", archive.to_str().unwrap()]);
+        koji(&["build", "examples/paint-order.koji", "--lib", "-o", archive.to_str().unwrap()]);
     assert!(built.ok, "{}", built.err);
     let program = dir.join("uses");
     compile("clang", &dir, USES_A_CLASS, "uses.c", &program, &archive);
@@ -85,11 +85,11 @@ fn a_c_program_uses_a_kome_class() {
 #[test]
 fn numbers_text_arrays_and_structs_cross_over() {
     let dir = scratch("functions");
-    let (source, archive) = (dir.join("library.kome"), dir.join("library.a"));
+    let (source, archive) = (dir.join("library.koji"), dir.join("library.a"));
     // `double` is a word of C's: the names are the caller's to pick.
     std::fs::write(&source, LIBRARY.replace("function double(", "function double_(")).unwrap();
     let args = ["build", source.to_str().unwrap(), "--lib", "-o", archive.to_str().unwrap()];
-    let built = kome(&args);
+    let built = koji(&args);
     assert!(built.ok, "{}", built.err);
     for (compiler, name) in [("clang", "uses.c"), ("clang++", "uses.cpp")] {
         let program = dir.join("uses");
@@ -107,9 +107,9 @@ fn numbers_text_arrays_and_structs_cross_over() {
 #[test]
 fn what_c_cannot_say_is_refused() {
     let dir = scratch("refused");
-    let file = dir.join("names.kome");
+    let file = dir.join("names.koji");
     std::fs::write(&file, "export function names(): string[] { return [] }").unwrap();
-    let built = kome(&["build", file.to_str().unwrap(), "--lib"]);
+    let built = koji(&["build", file.to_str().unwrap(), "--lib"]);
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(!built.ok);
     assert!(

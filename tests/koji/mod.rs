@@ -10,8 +10,8 @@ pub struct Run {
     pub err: String,
 }
 
-pub fn kome(args: &[&str]) -> Run {
-    let done = Command::new(env!("CARGO_BIN_EXE_kome"))
+pub fn koji(args: &[&str]) -> Run {
+    let done = Command::new(env!("CARGO_BIN_EXE_koji"))
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
@@ -25,7 +25,7 @@ pub fn kome(args: &[&str]) -> Run {
 }
 
 pub fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kome-test-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("koji-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

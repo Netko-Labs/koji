@@ -71,7 +71,7 @@ impl Gen<'_> {
         let mut out = String::new();
         if self.needs_drop(&ret) {
             let size = self.layout(&ret).0;
-            out = self.let_(format!("call ptr @kome.room(i64 1, i64 {size})"));
+            out = self.let_(format!("call ptr @koji.room(i64 1, i64 {size})"));
         } else if !self.is_imm(&ret) {
             out = "%out".into();
             heads.push("ptr noundef %out".to_string());
@@ -196,7 +196,7 @@ pub fn header(checked: &Checked, file: &str) -> String {
     }
     let types = c.types;
     format!(
-        "// Written by kome from {file}.\n#pragma once\n\n#include <stdbool.h>\n#include <stddef.h>\n\
+        "// Written by koji from {file}.\n#pragma once\n\n#include <stdbool.h>\n#include <stddef.h>\n\
          #include <stdint.h>\n\n#ifdef __cplusplus\nextern \"C\" {{\n#endif\n\n{types}{functions}\n\
          #ifdef __cplusplus\n}}\n#endif\n"
     )

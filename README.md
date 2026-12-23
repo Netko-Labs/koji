@@ -1,7 +1,8 @@
-# Kome 米
+# Koji 麹
 
 A small language that reads like TypeScript, borrows from Python, and compiles
-to machine code on its own. Mirin is brewed from rice; this is the rice.
+to machine code on its own. Koji is the mold that turns rice into mirin; this one
+turns text into programs.
 
 ```ts
 type Kind = 'quad' | 'path' | 'glyph'
@@ -21,10 +22,10 @@ function highest(block: Block, q: Box): u32 {
 | TypeScript | the syntax: `type`, `'a' \| 'b'`, `class`, `T \| null` that narrows, `??`, `?.`, arrows, templates |
 | Python | comprehensions, `0 <= i < n`, `xs[1:-1]`, `xs[-1]`, named arguments, `in`, NumPy-style array math |
 | [Blood](https://github.com/anomalyco/blood) | parameters borrow by default, `mut` and `move` said on both sides of a call, no lifetimes, `soa`, tests in the file |
-| Rust | the idea of ownership, checked by a checker of Kome's own |
+| Rust | the idea of ownership, checked by a checker of Koji's own |
 
 No garbage collector, no runtime, no Rust in the output. The library is written
-in Kome.
+in Koji.
 
 ## Use
 
@@ -32,11 +33,11 @@ Needs `clang` (22 is what it has been tried with), and Rust to build the compile
 
 ```sh
 cargo build --release
-./target/release/kome run   examples/tour.kome
-./target/release/kome test  examples/paint-order.kome
-./target/release/kome check FILE.kome
-./target/release/kome build FILE.kome          # a program
-./target/release/kome build FILE.kome --lib    # libFILE.a and FILE.h, for C, C++, Rust...
+./target/release/koji run   examples/tour.koji
+./target/release/koji test  examples/paint-order.koji
+./target/release/koji check FILE.koji
+./target/release/koji build FILE.koji          # a program
+./target/release/koji build FILE.koji --lib    # libFILE.a and FILE.h, for C, C++, Rust...
 ```
 
 `--sanitize` finds memory mistakes while a program runs, `--cpu native` uses all
@@ -56,4 +57,4 @@ An experiment, x86-64 Linux the only place it has run.
   cannot be kept or given back.
 - The library is small: text, numbers, arrays, maps, sets, files, time.
 - `extern function` is trusted: what C does with a pointer is not checked.
-- The compiler is Rust. Writing it in Kome is the test Kome has not taken.
+- The compiler is Rust. Writing it in Koji is the test Koji has not taken.

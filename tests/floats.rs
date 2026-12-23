@@ -1,8 +1,8 @@
-//! Kome prints and reads floats with code of its own. Rust's is the judge.
+//! Koji prints and reads floats with code of its own. Rust's is the judge.
 
-mod kome;
+mod koji;
 
-use kome::{kome, scratch};
+use koji::{koji, scratch};
 
 const PRINTS: &str = "
 function main() {
@@ -46,9 +46,9 @@ fn digits(text: &str) -> usize {
 
 fn run(name: &str, source: &str) -> String {
     let dir = scratch(name);
-    let file = dir.join("floats.kome");
+    let file = dir.join("floats.koji");
     std::fs::write(&file, source).unwrap();
-    let run = kome(&["run", file.to_str().unwrap()]);
+    let run = koji(&["run", file.to_str().unwrap()]);
     std::fs::remove_dir_all(dir).unwrap();
     assert!(run.ok, "{}", run.err);
     run.out
@@ -110,7 +110,7 @@ fn text_reads_as_the_nearest_float() {
     ] {
         list.push(text.into());
     }
-    let file = std::env::temp_dir().join(format!("kome-floats-{}", std::process::id()));
+    let file = std::env::temp_dir().join(format!("koji-floats-{}", std::process::id()));
     std::fs::write(&file, list.join("\n")).unwrap();
     let out = run("reads", &READS.replace("LIST", file.to_str().unwrap()));
     std::fs::remove_file(file).unwrap();

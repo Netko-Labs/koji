@@ -1,4 +1,4 @@
-//! Kome compiles itself: TypeScript's syntax and Python's shortcuts, checked,
+//! Koji compiles itself: TypeScript's syntax and Python's shortcuts, checked,
 //! owned and written out as LLVM's text by this crate, which `clang` turns
 //! into machine code.
 

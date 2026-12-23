@@ -10,20 +10,20 @@ use crate::parser::parse;
 
 /// Seen by every file without an import.
 const PRELUDE: &[(&str, &str)] = &[
-    ("std/show", include_str!("../std/show.kome")),
-    ("std/number", include_str!("../std/number.kome")),
-    ("std/float", include_str!("../std/float.kome")),
-    ("std/parse", include_str!("../std/parse.kome")),
-    ("std/text", include_str!("../std/text.kome")),
-    ("std/array", include_str!("../std/array.kome")),
-    ("std/map", include_str!("../std/map.kome")),
+    ("std/show", include_str!("../std/show.koji")),
+    ("std/number", include_str!("../std/number.koji")),
+    ("std/float", include_str!("../std/float.koji")),
+    ("std/parse", include_str!("../std/parse.koji")),
+    ("std/text", include_str!("../std/text.koji")),
+    ("std/array", include_str!("../std/array.koji")),
+    ("std/map", include_str!("../std/map.koji")),
 ];
 
 const IMPORTED: &[(&str, &str)] = &[
-    ("std/big", include_str!("../std/big.kome")),
-    ("std/fs", include_str!("../std/fs.kome")),
-    ("std/time", include_str!("../std/time.kome")),
-    ("std/test", include_str!("../std/test.kome")),
+    ("std/big", include_str!("../std/big.koji")),
+    ("std/fs", include_str!("../std/fs.koji")),
+    ("std/time", include_str!("../std/time.koji")),
+    ("std/test", include_str!("../std/test.koji")),
 ];
 
 /// What runs the tests of a file, and always the last of `IMPORTED`.
@@ -130,7 +130,7 @@ impl Program {
         }
         let asked: Res<PathBuf> = if from.starts_with('.') {
             let file = Path::new(&self.modules[at].path).with_file_name("").join(from);
-            Ok(if from.ends_with(".kome") { file } else { file.with_added_extension("kome") })
+            Ok(if from.ends_with(".koji") { file } else { file.with_added_extension("koji") })
         } else {
             let std = IMPORTED.iter().map(|(name, _)| *name).collect::<Vec<_>>().join("', '");
             fail_with(

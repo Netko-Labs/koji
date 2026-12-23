@@ -59,7 +59,7 @@ impl Gen<'_> {
         self.f.dead = true;
         self.start(&grow);
         let size = self.layout(of).0.max(1);
-        self.line(format!("call void @kome.grow(ptr {list}, i64 {size}, i64 {need})"));
+        self.line(format!("call void @koji.grow(ptr {list}, i64 {size}, i64 {need})"));
         self.jump(&ok);
         self.start(&ok);
     }
@@ -190,7 +190,7 @@ impl Gen<'_> {
         let place = self.source(line);
         self.or_trap(&fits, |g| {
             g.line(format!(
-                "call void @kome.no_slice({place}, i64 {from}, i64 {end}, i64 {length})"
+                "call void @koji.no_slice({place}, i64 {from}, i64 {end}, i64 {length})"
             ));
         });
         let mem = self.mem(&of);

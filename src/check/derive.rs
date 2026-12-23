@@ -1,5 +1,5 @@
 //! `==`, `<`, showing and hashing for a type nobody wrote them for. They are
-//! written in Kome and checked like the rest.
+//! written in Koji and checked like the rest.
 
 use std::rc::Rc;
 

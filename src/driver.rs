@@ -113,12 +113,12 @@ fn run(command: &mut Command) -> Result<(), String> {
     let name = command.get_program().to_string_lossy().into_owned();
     let done = command
         .output()
-        .map_err(|e| format!("{name}: {e}. Kome needs clang to make machine code."))?;
+        .map_err(|e| format!("{name}: {e}. Koji needs clang to make machine code."))?;
     if done.status.success() {
         return Ok(());
     }
     let says = String::from_utf8_lossy(&done.stderr);
-    Err(format!("{name} refused what Kome wrote, which is a mistake in Kome:\n{says}"))
+    Err(format!("{name} refused what Koji wrote, which is a mistake in Koji:\n{says}"))
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
@@ -131,7 +131,7 @@ pub(crate) struct Scratch(pub PathBuf);
 impl Scratch {
     pub fn new() -> Result<Scratch, String> {
         static MADE: AtomicUsize = AtomicUsize::new(0);
-        let name = format!("kome-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
+        let name = format!("koji-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
         fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Scratch(path))

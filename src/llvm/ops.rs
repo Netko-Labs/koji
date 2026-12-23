@@ -21,7 +21,7 @@ impl Gen<'_> {
                 let text = self.held(&args[0]);
                 let (data, length) = (self.data_at(&text), self.length_at(&text));
                 let place = self.source(e.line);
-                self.line(format!("call void @kome.trap({place}, ptr {data}, i64 {length})"));
+                self.line(format!("call void @koji.trap({place}, ptr {data}, i64 {length})"));
                 self.line("unreachable");
                 self.f.dead = true;
                 self.revive();

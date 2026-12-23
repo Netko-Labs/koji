@@ -1,21 +1,22 @@
-# What Kome did for mirin
+# What Koji did for mirin
 
-One kernel, `examples/paint-order.kome`, in place of the insides of sumi's
+One kernel, `examples/paint-order.koji`, in place of the insides of sumi's
 `BoundsTree`: the structure that says what is painted over what. 144 lines of
-Kome, tests included, and about 120 of Rust around them, where there were about
+Koji, tests included, and about 120 of Rust around them, where there were about
 425. The API and its tests are the same. It lives on mirin's branch
 `experiment/lang-kernels`, not on `main`.
 
-That branch still has what Kome v0 made of the kernel, which was Rust. The two
-tables below were measured with it. Kome writes machine code itself now, and
-mirin has not been linked with that yet.
+That branch still has what v0 made of the kernel, which was Rust. The language was
+called Kome then, and the branch and the tag `v0` still say so. The two tables
+below were measured with it. Koji writes machine code itself now, and mirin has
+not been linked with that yet.
 
 ## The kernel alone
 
 Recorded from the real host, then replayed against both. All 267,270 answers
 were identical.
 
-| Frames | sumi's tree | Kome | |
+| Frames | sumi's tree | Koji | |
 | --- | --- | --- | --- |
 | small updates | 188 ns an insert | 66 ns | 2.8x |
 | scrolling | 211 ns | 72 ns | 2.9x |
@@ -54,18 +55,18 @@ an insert, median, on a Ryzen AI 9 HX 370:
 | Rust, columns, no `unsafe` | 58 | 62 | 72 | 26 |
 | Rust, SSE2 intrinsics | 44 | 47 | 53 | 24 |
 | Blood v0.0.19 | 62 | 66 | 75 | 31 |
-| Kome v0, through Rust | 66 | 72 | 82 | 30 |
-| **Kome** | 46 | 50 | 55 | 24 |
+| Koji v0, through Rust | 66 | 72 | 82 | 30 |
+| **Koji** | 46 | 50 | 55 | 24 |
 
 | For x86-64-v3 | small updates | scrolling | everything | small scenes |
 | --- | --- | --- | --- | --- |
 | Rust, an array of structs | 64 | 69 | 77 | 18 |
 | Rust, SSE2 intrinsics | 42 | 46 | 50 | 22 |
 | Blood v0.0.19 | 51 | 54 | 61 | 26 |
-| **Kome** | 38 | 41 | 45 | 21 |
+| **Koji** | 38 | 41 | 45 | 21 |
 
-- The `.kome` is the same file in both Kome rows, 116 lines, 29 of them tests.
-- Kome and Blood check integer overflow here, and the Rust ones do not.
+- The `.koji` is the same file in both Koji rows, 116 lines, 29 of them tests.
+- Koji and Blood check integer overflow here, and the Rust ones do not.
 - The intrinsics are four lanes wide on v3 too. Written again for eight they would
   be faster.
 - On small scenes, with a few rects to a tree, plain structs win.

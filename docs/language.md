@@ -8,14 +8,14 @@ Every block here is compiled and run by `cargo test`.
 existing thing to it copies, as it looks like it does. Whole-number constants
 have no size until something needs one.
 
-```kome
+```koji
 test 'values' {
   const width = 8            // no size yet
   let total: u32 = 0
   total += width
-  const name = 'Kome'
+  const name = 'Koji'
   const line = `${name}: ${total}`
-  assert line == 'Kome: 8'
+  assert line == 'Koji: 8'
 }
 ```
 
@@ -25,7 +25,7 @@ Numbers are `u8 u16 u32 u64 usize i8 i16 i32 i64 isize f32 f64`, and `number` is
 What does not fit stops the program and says where, optimized or not: a sum, a
 conversion, an index, a division by 0. Wrapping has names of its own.
 
-```kome
+```koji
 test 'numbers' {
   const top = u8.MAX
   assert top.wrapAdd(2) == 1
@@ -41,7 +41,7 @@ means the same thing for your fingers' sake.
 
 ## Types
 
-```kome
+```koji
 type Point = { x: f32, y: f32 = 0 }
 type Kind = 'quad' | 'path' | 'glyph'
 type Shape = Circle { r: f32 } | Rect { w: f32, h: f32 }
@@ -67,7 +67,7 @@ test 'types' {
 `match` has to cover everything. `T | null` is the only null there is, and it
 narrows:
 
-```kome
+```koji
 function first(xs: u32[]): u32 | null {
   return xs.at(0)
 }
@@ -90,7 +90,7 @@ A parameter is borrowed. A function that changes or keeps what it is given says
 `mut` or `move`, and so does the call, so nothing happens to your value that
 you cannot see where you called.
 
-```kome
+```koji
 type Song = { title: string, plays: u32 }
 
 function hear(mut song: Song, times: u32 = 1) {
@@ -110,12 +110,12 @@ test 'ownership' {
 }
 ```
 
-Kome checks it. Using `song` after the `move`, or pushing to an array while a
+Koji checks it. Using `song` after the `move`, or pushing to an array while a
 loop reads it, is an error on that line:
 
 ```
 error: `xs` changes here while something still looks at it
-  --> bad.kome:4
+  --> bad.koji:4
    |   xs.clear()
    = help: line 3 looks at `xs[...]`, and line 5 still needs that: do one after the other, or `.clone()`
 ```
@@ -127,7 +127,7 @@ makes it, and a literal can always be looked at: `return name ?? 'nobody'`.
 `replace(mut slot, other)` takes something out of what is only
 borrowed.
 
-```kome
+```koji
 type Song = { title: string, plays: u32 }
 
 function best(songs: Song[]): view Song {
@@ -148,7 +148,7 @@ test 'views' {
 
 ## Loops, slices, comprehensions
 
-```kome
+```koji
 test 'python was right about these' {
   const xs: u32[] = [5, 1, 4, 2, 3]
   assert xs[-1] == 3
@@ -180,7 +180,7 @@ test 'python was right about these' {
 Fields, defaults, methods. Whether a method changes `this` is read from its
 body. A class with `next(): T | null` goes in a `for`. There is no inheritance.
 
-```kome
+```koji
 class Counter {
   seen: Map<string, u32>
   total: usize = 0
@@ -211,7 +211,7 @@ is in them can, and a method called `equals`, `compare`, `hash` or `toString`
 says it another way. A parameter can be a function. Each call is compiled for
 what it is given.
 
-```kome
+```koji
 function countOf<T extends Eq>(xs: T[], it: T): usize {
   let n: usize = 0
   for (const x of xs) {
@@ -235,7 +235,7 @@ test 'generics' {
 
 ## Failing
 
-```kome
+```koji
 function parse(text: string): u32 throws string {
   if (text.length == 0) throw 'nothing to parse'
   return text.parse() ?? 0
@@ -260,7 +260,7 @@ register. Arithmetic is per lane, a single number goes to every lane, comparing
 gives a mask, and `?:` on a mask picks per lane. `min`, `max`, `sum`, `any`,
 `all` and `count` bring lanes back to one value.
 
-```kome
+```koji
 function clampAll(xs: f32[8], top: f32): f32 {
   const over = xs > top
   const held = over ? top : xs
@@ -288,7 +288,7 @@ At most 64 lanes.
 `Box[8]` is eight boxes. `soa Box[8]` is a column of eight for each field, and
 reads the same: `boxes[i]` is a box, `boxes.x0` is the column.
 
-```kome
+```koji
 type Box = { x0: f32, x1: f32 }
 
 function hits(boxes: soa Box[8], x: f32): usize {
@@ -309,7 +309,7 @@ test 'columns' {
 Arrays, text, `Map`, `Set` and mathematics are there without asking. The rest of
 the library is imported: `std/fs` and `std/time`.
 
-```kome
+```koji
 import { readText } from 'std/fs'
 
 test 'files' {
@@ -323,7 +323,7 @@ test 'files' {
 bytes are, so say how many there are too. Nobody checks what is on the other
 side.
 
-```kome
+```koji
 extern function abs(n: i32): i32
 extern function memchr(bytes: u8[], byte: i32, count: usize): u64
 
@@ -334,7 +334,7 @@ test 'c' {
 }
 ```
 
-The other way, `kome build FILE.kome --lib` writes a static library and a header.
+The other way, `koji build FILE.koji --lib` writes a static library and a header.
 `export` decides what is in it: numbers go as they are, plain types as structs,
 arrays and strings as a pointer and a length, and a class as a handle with a
 `_new` and a `_free`.

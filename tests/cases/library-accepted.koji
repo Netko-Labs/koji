@@ -211,8 +211,8 @@ test 'it' {
 // === files
 import { readText, writeText, readBytes } from 'std/fs'
 function trip(text: string): string throws string {
-  try writeText('/tmp/kome-test-trip.txt', text)
-  return try readText('/tmp/kome-test-trip.txt')
+  try writeText('/tmp/koji-test-trip.txt', text)
+  return try readText('/tmp/koji-test-trip.txt')
 }
 test 'it' {
   const long = 'añb'.repeat(5000)

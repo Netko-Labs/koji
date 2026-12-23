@@ -1,11 +1,11 @@
 //! Programs in `cases/`, and what each is to do. A `// !` says what is wrong
 //! with the line it is on.
 
-mod kome;
+mod koji;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use kome::{Run, kome, scratch};
+use koji::{Run, koji, scratch};
 
 /// Runs `judge` on every program of a file, several at once.
 fn each(name: &str, cases: &str, judge: impl Fn(&str, &str) -> Result<(), String> + Sync) {
@@ -18,7 +18,7 @@ fn each(name: &str, cases: &str, judge: impl Fn(&str, &str) -> Result<(), String
         for _ in 0..6 {
             scope.spawn(|| {
                 while let Some((title, source)) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let file = dir.join(format!("{}.kome", title.replace(' ', "-")));
+                    let file = dir.join(format!("{}.koji", title.replace(' ', "-")));
                     std::fs::write(&file, source).unwrap();
                     if let Err(why) = judge(file.to_str().unwrap(), source) {
                         wrong.lock().unwrap().push(format!("--- {title}\n{why}"));
@@ -45,7 +45,7 @@ fn all(run: &Run) -> String {
 
 fn refused(file: &str, source: &str) -> Result<(), String> {
     let (line, says) = mistake(source);
-    let run = kome(&["check", file]);
+    let run = koji(&["check", file]);
     let right = !run.ok && run.err.contains(&format!("{file}:{line}\n")) && run.err.contains(says);
     if right { Ok(()) } else { Err(all(&run)) }
 }
@@ -53,7 +53,7 @@ fn refused(file: &str, source: &str) -> Result<(), String> {
 /// Once as fast as it goes, and once watched for memory mistakes and leaks.
 fn accepted(file: &str, _: &str) -> Result<(), String> {
     for args in [&["test", file][..], &["test", file, "--sanitize"]] {
-        let run = kome(args);
+        let run = koji(args);
         if !run.ok || !run.out.contains("0 failed") {
             return Err(format!("{args:?}\n{}", all(&run)));
         }
@@ -63,34 +63,34 @@ fn accepted(file: &str, _: &str) -> Result<(), String> {
 
 #[test]
 fn mistakes_in_the_language_are_refused() {
-    each("language", include_str!("cases/language-refused.kome"), refused);
+    each("language", include_str!("cases/language-refused.koji"), refused);
 }
 
 #[test]
 fn what_could_go_wrong_in_memory_is_refused() {
-    each("refused", include_str!("cases/ownership-refused.kome"), refused);
+    each("refused", include_str!("cases/ownership-refused.koji"), refused);
 }
 
 #[test]
 fn what_cannot_is_accepted_and_clean() {
-    each("accepted", include_str!("cases/ownership-accepted.kome"), accepted);
+    each("accepted", include_str!("cases/ownership-accepted.koji"), accepted);
 }
 
 #[test]
 fn everything_made_is_given_back_once() {
-    each("memory", include_str!("cases/memory-accepted.kome"), accepted);
+    each("memory", include_str!("cases/memory-accepted.koji"), accepted);
 }
 
 #[test]
 fn the_library_does_what_it_says() {
-    each("library", include_str!("cases/library-accepted.kome"), accepted);
+    each("library", include_str!("cases/library-accepted.koji"), accepted);
 }
 
 #[test]
 fn a_program_stops_before_it_goes_wrong() {
-    each("stops", include_str!("cases/traps-stop.kome"), |file, source| {
+    each("stops", include_str!("cases/traps-stop.koji"), |file, source| {
         let (line, says) = mistake(source);
-        let run = kome(&["run", file]);
+        let run = koji(&["run", file]);
         let right = run.code == 101
             && run.err.contains(&format!("{file}:{line}: "))
             && run.err.contains(says);

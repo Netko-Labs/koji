@@ -90,7 +90,7 @@ impl Gen<'_> {
         let fits = self.let_(format!("icmp ult i64 {at}, {length}"));
         let place = self.source(line);
         self.or_trap(&fits, |g| {
-            g.line(format!("call void @kome.no_index({place}, i64 {at}, i64 {length})"));
+            g.line(format!("call void @koji.no_index({place}, i64 {at}, i64 {length})"));
         });
     }
 
@@ -108,7 +108,7 @@ impl Gen<'_> {
     pub fn trap(&mut self, says: &str, line: u32) {
         let place = self.source(line);
         let text = self.text(says);
-        self.line(format!("call void @kome.trap({place}, ptr {text}, i64 {})", says.len()));
+        self.line(format!("call void @koji.trap({place}, ptr {text}, i64 {})", says.len()));
     }
 
     /// The file and the line, as the runtime takes them.

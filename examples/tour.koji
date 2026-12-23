@@ -1,4 +1,4 @@
-// The language in one file. `kome run examples/tour.kome`
+// The language in one file. `koji run examples/tour.koji`
 
 type Kind = 'quad' | 'path' | 'glyph'
 type Shape = Circle { r: f32 } | Rect { w: f32, h: f32 }
@@ -62,7 +62,7 @@ function main() {
 
   let queue = new Queue()
   queue.add({ title: 'Umeshu', plays: 3, tags: ['slow'] })
-  queue.add({ title: 'Kome', plays: 12, tags: [] })
+  queue.add({ title: 'Koji', plays: 12, tags: [] })
   console.log(queue.loved(10))
   while (const song = queue.next()) {
     let again = move song

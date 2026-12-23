@@ -118,7 +118,7 @@ impl Gen<'_> {
             self.choose(&some, &fill, &end);
             self.start(&fill);
             let size = self.layout(&element).0.max(1);
-            let data = self.let_(format!("call ptr @kome.room(i64 {length}, i64 {size})"));
+            let data = self.let_(format!("call ptr @koji.room(i64 {length}, i64 {size})"));
             let old = self.data_at(from);
             self.clone_items(&data, &old, &length, &element);
             self.set_header(to, &data, &length, &length);

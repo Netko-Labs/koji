@@ -99,7 +99,7 @@ impl Gen<'_> {
         let mem = self.mem(&element);
         if let Ty::Array(_) = e.ty {
             let size = self.layout(&element).0.max(1);
-            let data = self.let_(format!("call ptr @kome.room(i64 {}, i64 {size})", items.len()));
+            let data = self.let_(format!("call ptr @koji.room(i64 {}, i64 {size})", items.len()));
             for (at, item) in items.iter().enumerate() {
                 let place =
                     self.let_(format!("getelementptr inbounds {mem}, ptr {data}, i64 {at}"));

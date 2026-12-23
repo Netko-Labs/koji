@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "kome"
+name = "koji"
 version = "0.0.1"
