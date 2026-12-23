@@ -1,0 +1,39 @@
+// The popover of the ASUS applet for a made-up laptop, by day and by night.
+// `tests/ui/asus` has what the applet in React shows for the same one.
+
+import { Power } from 'std/applet'
+import { readText } from 'std/fs'
+import { Ui, show } from 'std/ui'
+import { Asus } from '../../examples/asus/app'
+import { Machine } from '../../examples/asus/hardware'
+
+function main() {
+  let app = new Asus()
+  app.machine = Machine({ known: true, profile: 'balanced', keyboard: 3, keyboardMost: 3, charge: 80, lid: true })
+  app.lid = true
+  app.shell.power = Power({
+    choice: 'balanced',
+    available: ['low-power', 'balanced', 'performance'],
+    mode: 'balanced',
+  })
+  app.readings = [
+    { id: 'cpu', value: 62, unit: 'celsius' },
+    { id: 'package', value: 38, unit: 'watts' },
+    { id: 'fan1', value: 2900, unit: 'rpm' },
+  ]
+  for (const each of (readText('tests/ui/asus/history.txt') ?? '').trim().split(',')) {
+    app.history.add(each.parse() ?? 0)
+  }
+  app.path = app.history.path()
+  for (const dark of [false, true]) {
+    let ui = new Ui()
+    app.dark = dark
+    app.machine.keyboard = 3
+    show(mut app, mut ui)
+    console.log(ui.sent().trim())
+    // The arrows went a step down.
+    app.machine.keyboard = 2
+    show(mut app, mut ui)
+    console.log(ui.sent().trim())
+  }
+}

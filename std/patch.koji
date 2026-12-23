@@ -1,10 +1,9 @@
 // What the host is sent, written as it is found: a whole tree, or a line of
 // changes to the one it has. `docs/metal.md` in mirin says how it reads them.
 
+import { escape } from 'std/json'
+
 const OPENS: u8 = 91
-const QUOTE: u8 = 34
-const BACKSLASH: u8 = 92
-const HEX = '0123456789abcdef'
 
 export class Patch {
   out: string
@@ -14,6 +13,8 @@ export class Patch {
   fresh: bool = false
   // The id of the element being written.
   id: u32 = 0
+  // Where the object that `opens` began starts.
+  corner: usize = 0
 
   clear() {
     this.out.clear()
@@ -73,6 +74,21 @@ export class Patch {
     this.out.append(text)
   }
 
+  // An object in which each says its comma before it, the first one too.
+  opens(text: string) {
+    this.out.append(text)
+    this.corner = this.out.length
+  }
+
+  shuts(text: string) {
+    if (this.out.length > this.corner) {
+      const all = this.out[this.corner + 1:].clone()
+      this.out.truncate(this.corner)
+      this.out.append(all)
+    }
+    this.out.append(text)
+  }
+
   // After the props of an element with others inside. The host keeps the ones
   // it has when it is told of the element alone.
   inside() {
@@ -104,7 +120,7 @@ export class Patch {
     if (const text = value) {
       this.out.append(name)
       this.out.append('"')
-      this.escaped(text)
+      escape(text, mut this.out)
       this.out.append('"')
     }
   }
@@ -115,20 +131,6 @@ export class Patch {
 
   words<T>(before: string, value: T | null) {
     this.out.append(before)
-    if (const some = value) this.escaped(`${some}`)
-  }
-
-  private escaped(text: string) {
-    let from: usize = 0
-    for (const [i, byte] of text.bytes().entries()) {
-      if (byte < 32 || byte == QUOTE || byte == BACKSLASH) {
-        this.out.append(text[from:i])
-        this.out.append('\\u00')
-        this.out.append(HEX[byte / 16:byte / 16 + 1])
-        this.out.append(HEX[byte % 16:byte % 16 + 1])
-        from = i + 1
-      }
-    }
-    this.out.append(text[from:])
+    if (const some = value) escape(`${some}`, mut this.out)
   }
 }

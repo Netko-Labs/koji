@@ -36,14 +36,28 @@ impl Reader<'_> {
         assert!(self.eat(c), "no `{}` in …{near}", c as char);
     }
 
+    fn blank(&mut self) {
+        while self.eat(b' ') {}
+    }
+
     fn value(&mut self) -> Json {
+        self.blank();
+        let value = self.solid();
+        self.blank();
+        value
+    }
+
+    fn solid(&mut self) -> Json {
         if self.eat(b'{') {
+            self.blank();
             let mut fields = Vec::new();
             while !self.eat(b'}') {
                 if !fields.is_empty() {
                     self.need(b',');
+                    self.blank();
                 }
                 let name = self.text();
+                self.blank();
                 self.need(b':');
                 assert!(fields.iter().all(|(n, _)| *n != name), "`{name}` twice");
                 fields.push((name, self.value()));
@@ -64,7 +78,7 @@ impl Reader<'_> {
             return Json::Text(self.text());
         }
         let start = self.at;
-        while !matches!(self.text.get(self.at), None | Some(b',' | b'}' | b']')) {
+        while !matches!(self.text.get(self.at), None | Some(b',' | b'}' | b']' | b' ')) {
             self.at += 1;
         }
         let plain = String::from_utf8_lossy(&self.text[start..self.at]).to_string();
@@ -104,7 +118,7 @@ impl Json {
         fields.iter().find(|(n, _)| n == name).map(|(_, value)| value)
     }
 
-    fn at(&self, name: &str) -> &str {
+    pub fn at(&self, name: &str) -> &str {
         match self.get(name) {
             Some(Json::Text(text)) => text,
             _ => panic!("no `{name}` in {self:?}"),
@@ -114,10 +128,10 @@ impl Json {
 
 #[derive(Debug, Clone)]
 pub struct Node {
-    id: String,
-    kind: String,
-    props: Json,
-    words: Vec<Json>,
+    pub id: String,
+    pub kind: String,
+    pub props: Json,
+    pub words: Vec<Json>,
     pub children: Vec<Node>,
 }
 

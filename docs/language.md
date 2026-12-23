@@ -310,13 +310,26 @@ test 'columns' {
 
 `import { a, b as c } from './other'` reaches what another file marks `export`.
 Arrays, text, `Map`, `Set` and mathematics are there without asking. The rest of
-the library is imported: `std/fs`, `std/time` and `std/lines`.
+the library is imported:
+
+| | |
+| --- | --- |
+| `std/fs` | `readText`, `readBytes`, `writeText`, and the `names` in a folder |
+| `std/env` | `env(name)`, `setEnv` |
+| `std/time` | `now()` and `sleep(millis)` |
+| `std/lines` | a pipe or a socket, a line at a time |
+| `std/process` | another program, and a pipe each way |
+| `std/json` | `Json.of(text)` to look in, `quote(text)` to write |
+| `std/ui`, `std/window`, `std/applet` | [jsx.md](jsx.md) |
 
 ```koji
 import { readText } from 'std/fs'
+import { Json } from 'std/json'
 
 test 'files' {
   assert (readText('/nowhere') ?? 'nothing') == 'nothing'
+  const fans = Json.of('{"fans": [{"rpm": 2900}]}')
+  assert fans.number('fans.0.rpm') == 2900 && !fans.has('fans.1')
 }
 ```
 

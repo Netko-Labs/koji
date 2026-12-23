@@ -50,14 +50,16 @@ impl Lower {
             );
         };
         let mut said = Said::default();
+        let hears = if matches!(&*name, "view" | "input") { tags::access() } else { &[] };
+        let (mut fixed, mut moving) = (Vec::new(), Vec::new());
         let mut head = format!("{{\"type\":{},\"props\":{{", json(&name));
         let mut heard = Vec::new();
         let mut seen = Vec::new();
         for (prop, value) in element.props {
             let line = At(value.line);
-            let Some((_, ty)) = takes.iter().find(|(known, _)| *known == prop) else {
+            let Some((_, ty)) = takes.iter().chain(hears).find(|(known, _)| *known == prop) else {
                 let message = format!("`<{name}>` takes no `{prop}`");
-                return match tags::nearest(&prop, takes) {
+                return match tags::nearest(&prop, takes.iter().chain(hears)) {
                     Some(near) => fail_with(line.0, message, format!("did you mean `{near}`?")),
                     None => fail(line.0, message),
                 };
@@ -76,6 +78,14 @@ impl Lower {
                 let p = self.keep(ty.clone(), value, &mut said, out);
                 let line = line.stmt(StmtKind::Expr(line.ui(&prop, vec![line.name(p)])));
                 said.write.push(line);
+            } else if hears.iter().any(|(known, _)| *known == prop) {
+                let before = said.write.len();
+                match literal(ty, &value) {
+                    Some(value) => fixed.push(format!("{}:{value}", json(&prop))),
+                    None if value.kind == ExprKind::Null => {}
+                    None => self.prop(&prop, ty, value, &mut said, out)?,
+                }
+                moving.extend(said.write.drain(before..));
             } else if let Some(value) = literal(ty, &value) {
                 head.push_str(&format!("{}:{value},", json(&prop)));
             } else if value.kind != ExprKind::Null {
@@ -89,6 +99,15 @@ impl Lower {
                 let (this, that) = if has(on) { (on, by) } else { (by, on) };
                 return fail(at.0, format!("`{this}` is nothing without `{that}`"));
             }
+        }
+        let access = format!("\"access\":{{{}", fixed.join(","));
+        if !moving.is_empty() {
+            let around = if fixed.is_empty() { ["opens", "shuts"] } else { ["raw", "raw"] };
+            said.say(at, around[0], vec![at.text(format!(",{access}"))]);
+            said.write.extend(moving);
+            said.say(at, around[1], vec![at.text("}")]);
+        } else if !fixed.is_empty() {
+            head.push_str(&format!("{access}}},"));
         }
         head.push_str("\"id\":\"");
         said.write.insert(0, at.stmt(StmtKind::Expr(at.patch("head", vec![at.text(head)]))));

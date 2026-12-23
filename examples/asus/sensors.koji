@@ -1,0 +1,142 @@
+// What the machine says of itself in /sys, which is only read.
+
+import { env } from 'std/env'
+import { names, readText } from 'std/fs'
+
+export type Unit = 'celsius' | 'rpm' | 'watts'
+export type Reading = { id: string, value: f64, unit: Unit }
+
+type Driver = { name: string, id: string }
+
+const SAMPLES: usize = 900
+const POINTS: usize = 64
+// The least that is drawn from top to bottom: 54° and a bit is a calm line.
+const SPAN: f64 = 8
+const INSET: f64 = 2
+
+export const GRAPH_WIDTH = 256
+export const GRAPH_HEIGHT = 48
+
+function numberIn(path: string): f64 | null {
+  return (readText(path) ?? '').trim().parse()
+}
+
+function idOf(driver: string): string | null {
+  const known: Driver[] = [
+    { name: 'k10temp', id: 'cpu' },
+    { name: 'coretemp', id: 'cpu' },
+    { name: 'amdgpu', id: 'gpu' },
+    { name: 'nouveau', id: 'dgpu' },
+    { name: 'nvme', id: 'ssd' },
+    { name: 'mt7925_phy0', id: 'wifi' },
+    { name: 'acpitz', id: 'board' },
+  ]
+  for (const each of known) if (each.name == driver) return each.id.clone()
+  return null
+}
+
+function rounded(value: f64): f64 {
+  return floor(value + 0.5)
+}
+
+export function find(all: Reading[], id: string): f64 | null {
+  for (const each of all) if (each.id == id) return each.value
+  return null
+}
+
+export function readSensors(): Reading[] {
+  const root = env('ASUS_SYS') ?? '/sys/class'
+  let all: Reading[] = []
+  for (const name of names(`${root}/hwmon`)) {
+    const folder = `${root}/hwmon/${name}`
+    const driver = (readText(`${folder}/name`) ?? '').trim()
+    if (const id = idOf(driver)) {
+      const heat = find(all, id) == null ? numberIn(`${folder}/temp1_input`) : null
+      if (heat != null) all.push({ id, value: rounded(heat / 1000), unit: 'celsius' })
+    }
+    // The processor and its graphics are one package, and this is all of it.
+    if (driver == 'amdgpu' && find(all, 'package') == null) {
+      const power = numberIn(`${folder}/power1_average`) ?? numberIn(`${folder}/power1_input`)
+      if (power != null) all.push({ id: 'package', value: rounded(power / 1e6), unit: 'watts' })
+    }
+    if (driver == 'asus') {
+      for (const fan of 1..=3) {
+        const speed = numberIn(`${folder}/fan${fan}_input`)
+        if (speed != null) all.push({ id: `fan${fan}`, value: speed, unit: 'rpm' })
+      }
+    }
+  }
+  for (const name of names(`${root}/power_supply`)) {
+    const folder = `${root}/power_supply/${name}`
+    if ((readText(`${folder}/type`) ?? '').trim() != 'Battery') continue
+    const draw = numberIn(`${folder}/power_now`)
+    if (draw != null) all.push({ id: 'battery', value: rounded(draw / 1e5) / 10, unit: 'watts' })
+    break
+  }
+  return all
+}
+
+// 2,900
+export function whole(value: f64): string {
+  const digits = `${i64(rounded(value))}`
+  let out = ''
+  for (const [i, digit] of digits.bytes().entries()) {
+    if (i > 0 && (digits.length - i) % 3 == 0 && digits.bytes()[i - 1] != 45) out.append(',')
+    out.append(digits[i:i + 1])
+  }
+  return out
+}
+
+// `52° · 2,400 rpm · 18 W`: what is known of it.
+export function liveLine(all: Reading[], heatName: string = ''): string {
+  let parts: string[] = []
+  if (const heat = find(all, 'cpu')) parts.push(`${heat}°${heatName}`)
+  for (const each of all) {
+    if (each.unit != 'rpm') continue
+    parts.push(`${whole(each.value)} rpm`)
+    break
+  }
+  if (const watts = find(all, 'package') ?? find(all, 'battery')) parts.push(`${whole(watts)} W`)
+  return parts.join(' · ')
+}
+
+// The last half hour of one of them, a sample every two seconds.
+export class History {
+  samples: f64[]
+
+  add(value: f64) {
+    if (this.samples.length == SAMPLES) this.samples.remove(0)
+    this.samples.push(value)
+  }
+
+  // As the `d` of an SVG path, a point for every four across: samples are whole
+  // degrees, and the mean of some shows where it goes and not the rounding.
+  path(): string {
+    const count = this.samples.length
+    if (count < 2) return ''
+    let points: f64[] = []
+    if (count <= POINTS) {
+      points.append(this.samples)
+    } else {
+      for (const i of 0..POINTS) {
+        const some = this.samples[i * count / POINTS:(i + 1) * count / POINTS]
+        points.push(sum(some) / f64(some.length))
+      }
+    }
+    let low = min(points) ?? 0
+    let high = max(points) ?? 0
+    if (high - low < SPAN) {
+      const middle = (high + low) / 2
+      low = middle - SPAN / 2
+      high = middle + SPAN / 2
+    }
+    const inner = f64(GRAPH_HEIGHT) - INSET * 2
+    let out = ''
+    for (const [i, value] of points.entries()) {
+      const x = f64(i) / f64(points.length - 1) * f64(GRAPH_WIDTH)
+      const y = INSET + inner - (value - low) / (high - low) * inner
+      out.append(`${i == 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`)
+    }
+    return out
+  }
+}

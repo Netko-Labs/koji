@@ -1,0 +1,293 @@
+// What the applet knows, and the popover that shows it.
+
+import { Item, Shell } from 'std/applet'
+import { env } from 'std/env'
+import { readText } from 'std/fs'
+import { Json } from 'std/json'
+import { now } from 'std/time'
+import { Element } from 'std/ui'
+import { button, ring } from './colours'
+import { Hardware, Machine, readLid, readMachine } from './hardware'
+import { TITLE, itemOf } from './item'
+import { chosenMode, modes } from './modes'
+import { Bar, Graph, Header, Open, Row, SLIDER, Segment, Stop, Switch, stepAt } from './parts'
+import { History, Reading, find, liveLine, readSensors } from './sensors'
+
+const POLL: f32 = 2000
+// The lid is asked after now and then.
+const LID_EVERY: u32 = 5
+const STOP_AT: u32 = 80
+// A drag that rests this long is over, and so is the click it ends in.
+const SETTLED: f64 = 300
+const INNER: f32 = 276
+const ROW: u32 = 32
+
+function isDark(): bool {
+  const state = env('XDG_STATE_HOME') ?? `${env('HOME') ?? ''}/.local/state`
+  return Json.of(readText(`${state}/dashi/control-center.json`) ?? '').flag('dark') ?? false
+}
+
+export class Asus {
+  shell: Shell
+  hardware: Hardware
+  machine: Machine
+  lid: bool | null = null
+  problem: string | null = null
+  readings: Reading[]
+  history: History
+  path: string
+  ticks: u32
+  dark: bool
+  lit: bool
+  // Where the pointer holds the slider, and when it last moved there.
+  held: u32 | null = null
+  moved: f64 = 0
+  // The step the arrows went to. Any other starts them anew.
+  stepped: u32 | null = null
+  turn: u32
+
+  static start(): Asus {
+    let it = new Asus()
+    it.machine = Machine({})
+    it.look()
+    it.tick()
+    return it
+  }
+
+  look() {
+    this.dark = isDark()
+  }
+
+  tick() {
+    this.readings = readSensors()
+    if (const heat = find(this.readings, 'cpu')) this.history.add(heat)
+    this.path = this.history.path()
+    this.hardware.look('machine')
+    if (this.machine.lid && (this.lid == null || this.ticks % LID_EVERY == 0)) {
+      this.hardware.look('lid')
+    }
+    this.ticks += 1
+  }
+
+  hear() {
+    const answer = this.hardware.hear()
+    if (answer == null) return
+    const { about, text, well } = answer
+    if (!well) {
+      this.problem = text.clone()
+      return
+    }
+    // Something was set since this was asked.
+    if (about == 'change' || this.hardware.changes()) return
+    this.problem = null
+    if (about == 'lid') {
+      this.lid = readLid(text)
+      return
+    }
+    const before = this.machine.keyboard
+    this.machine = readMachine(text)
+    if (this.machine.lid && this.lid == null) this.hardware.look('lid')
+    if (!this.machine.lid) this.lid = null
+    if (this.machine.keyboard != before) this.steps()
+  }
+
+  // The step may be another one now. If the arrows did not do it, Tab starts
+  // from there and not from where they were.
+  private steps() {
+    const at = this.held ?? this.machine.keyboard
+    if (at != this.stepped) this.turn += 1
+    this.stepped = at
+  }
+
+  private rows(): u32 {
+    const machine = this.machine
+    // Room for them all, while there is no telling.
+    if (!machine.known) return 3
+    return u32(machine.keyboard != null) + u32(this.lid != null) + u32(machine.charge != null)
+  }
+
+  item(): Item {
+    return itemOf(this.machine, this.shell.power, find(this.readings, 'cpu'), 246 + this.rows() * ROW)
+  }
+
+  select(id: string) {
+    if (id == 'open') return this.open()
+    this.choose(id.replace('mode:', ''))
+    this.shell.open = false
+  }
+
+  private open() {
+    this.shell.open = false
+    console.error('the window has not been ported')
+  }
+
+  private choose(mode: string) {
+    if (this.shell.pick(mode) || mode == 'automatic') return
+    this.hardware.set('platform-profile', 's', mode)
+  }
+
+  private lights(level: u32) {
+    this.machine.keyboard = level
+    this.held = null
+    this.hardware.set('kbd-backlight', 'u', `${level}`)
+  }
+
+  private drag(over: bool, at: u32) {
+    this.moved = now()
+    this.held = at
+    this.steps()
+    if (over) this.lights(at)
+  }
+
+  private rests() {
+    if (const at = this.held) if (now() - this.moved >= SETTLED) this.lights(at)
+  }
+
+  private step(at: u32) {
+    if (at == this.machine.keyboard || now() - this.moved < SETTLED) return
+    this.stepped = at
+    this.lights(at)
+  }
+
+  render(): Element {
+    const live = liveLine(this.readings)
+    let quiet = this.problem
+    if (quiet == null && live == '') {
+      quiet = this.machine.known ? 'No temperature or fan readings here' : 'Reading the sensors…'
+    }
+    return (
+      <view
+        direction="column"
+        gap={12}
+        padding={14}
+        flex={1}
+        background={this.dark ? '#16161C' : '#FFFFFF'}
+        cornerRadius={14}
+        borderWidth={1}
+        borderColor={this.dark ? '#FFFFFF1F' : '#3D3F5626'}
+        every={POLL}
+        onTick={() => this.tick()}
+        file={this.hardware.file()}
+        onReady={() => this.hear()}
+      >
+        <Header
+          dark={this.dark}
+          title={TITLE}
+          live={quiet == null ? live : ''}
+          said={quiet ?? liveLine(this.readings, ' CPU')}
+        />
+        <Graph dark={this.dark} path={this.path} />
+        {this.modes()}
+        {this.switches()}
+        <view
+          height={1}
+          shrink={false}
+          background={this.dark ? '#FFFFFF1A' : '#3D3F561F'}
+          every={1000}
+          onTick={() => this.look()}
+        />
+        <Open
+          dark={this.dark}
+          lit={this.lit}
+          onHover={over => this.lit = over}
+          onPress={() => this.open()}
+        />
+      </view>
+    )
+  }
+
+  private modes(): Element {
+    const all = modes(this.machine, this.shell.power)
+    const at = chosenMode(this.machine, this.shell.power)
+    if (at == null) return null
+    const width = floor((INNER - 4) / f32(all.length))
+    return (
+      <view
+        direction="row"
+        gap={2}
+        padding={2}
+        height={26}
+        shrink={false}
+        background={button(this.dark)}
+        cornerRadius={8}
+        focusGroup
+        role="tablist"
+      >
+        {all.map(mode => (
+          <Segment
+            key={mode.id}
+            dark={this.dark}
+            label={mode.label}
+            width={width}
+            on={mode.id == at}
+            onPress={() => this.choose(mode.id)}
+          />
+        ))}
+      </view>
+    )
+  }
+
+  private switches(): Element {
+    const step = this.held ?? this.machine.keyboard
+    const most = this.machine.keyboardMost
+    const charge = this.machine.charge
+    const lid = this.lid
+    const stops = (charge ?? 100) < 100
+    return (
+      <view direction="column" shrink={false}>
+        {step != null && (
+          <Row dark={this.dark} label="Keyboard light">
+            {this.slider(step, most)}
+          </Row>
+        )}
+        {lid != null && (
+          <Row dark={this.dark} label="Lid lights">
+            <Switch dark={this.dark} label="Lid lights" on={lid} onPress={() => this.hardware.light(!lid)} />
+          </Row>
+        )}
+        {charge != null && (
+          <Row dark={this.dark} label={`Stop charging at ${stops ? charge : STOP_AT}%`}>
+            <Switch
+              dark={this.dark}
+              label="Stop charging"
+              on={stops}
+              onPress={() => this.hardware.set('charge-limit', 'u', `${stops ? 100 : STOP_AT}`)}
+            />
+          </Row>
+        )}
+      </view>
+    )
+  }
+
+  private slider(at: u32, most: u32): Element {
+    return (
+      <view
+        width={SLIDER}
+        height={22}
+        relative
+        onPointer={(phase, x) => this.drag(phase == 'up', stepAt(x, most))}
+        every={this.held != null ? 100 : null}
+        onTick={() => this.rests()}
+      >
+        <Bar dark={this.dark} at={at} most={most} />
+        <view absolute top={0} left={0} right={0} bottom={0} role="listbox">
+          <view
+            key={this.turn}
+            absolute
+            top={0}
+            left={0}
+            right={0}
+            bottom={0}
+            focusRingColor={ring(this.dark)}
+            focusGroup
+            selectsOnFocus
+          >
+            {(0..=most).map(step => (
+              <Stop key={step} at={step} on={step == at} onPress={() => this.step(step)} />
+            ))}
+          </view>
+        </view>
+      </view>
+    )
+  }
+}

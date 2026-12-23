@@ -360,3 +360,53 @@ test 'it' {
   }
   assert ui.kept.fields.all[0].text == 'stays'
 }
+// === what a screen reader hears goes in one place
+import { Element, Ui, show } from 'std/ui'
+import { Role } from 'std/tags'
+class App {
+  on: bool
+  name: string | null
+  role: Role = 'tab'
+  render(): Element {
+    return (
+      <view role="group" label="All">
+        <view label={this.name} selected={this.on} gap={2} />
+        <view selected={this.on ? true : false} role={this.role} />
+        <view role="switch" focusable checked={this.on} />
+        <view label={this.name} />
+      </view>
+    )
+  }
+}
+test 'it' {
+  let app = new App()
+  let ui = new Ui()
+  show(mut app, mut ui)
+  assert ui.sent().includes('"access":{"role":"group","label":"All"}')
+  assert ui.sent().includes('"gap":2,"id":"2","access":{"selected":false}}')
+  assert ui.sent().includes('"access":{"selected":false,"role":"tab"}}')
+  assert ui.sent().includes('"access":{"role":"switch","checked":false}}')
+  assert ui.sent().includes('"id":"5","access":{}}')
+  app.name = 'a "b"'
+  show(mut app, mut ui)
+  assert ui.sent().includes('"access":{"label":"a \\u0022b\\u0022","selected":false}}')
+}
+// === a pointer is told of from the corner of the element
+import { Element, Ui, show, hear } from 'std/ui'
+import { readEvent } from 'std/event'
+class Bar {
+  at: f32
+  held: bool
+  render(): Element {
+    return <view onPointer={(phase, x) => { this.at = x; this.held = phase == 'down' || phase == 'move' }}><text>{this.at}</text></view>
+  }
+}
+test 'it' {
+  let bar = new Bar()
+  let ui = new Ui()
+  show(mut bar, mut ui)
+  hear(mut bar, mut ui, readEvent('{"type":"pointer","nodeId":"1","phase":"down","x":150.5,"y":20,"bounds":{"id":"1","x":100,"y":10,"width":120,"height":22},"shift":false}'))
+  assert bar.at == 50.5 && bar.held
+  hear(mut bar, mut ui, readEvent('{"type":"pointer","nodeId":"1","phase":"up","bounds":{"x":100,"y":10},"x":90,"y":20}'))
+  assert bar.at == -10 && !bar.held
+}

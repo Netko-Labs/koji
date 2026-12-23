@@ -1,0 +1,33 @@
+// Dashi's colours, by day and by night.
+
+export function ink(dark: bool): view string {
+  return dark ? '#E4E8F7' : '#3D3F56'
+}
+
+export function muted(dark: bool): view string {
+  return dark ? '#A9AFC6' : '#62657C'
+}
+
+export function chosen(dark: bool): view string {
+  return dark ? '#AD33F8' : '#8B00E7'
+}
+
+export function chosenPressed(dark: bool): view string {
+  return dark ? '#9400DA' : '#6E00B9'
+}
+
+export function button(dark: bool): view string {
+  return dark ? '#FFFFFF1F' : '#3D3F5612'
+}
+
+export function pressed(dark: bool): view string {
+  return dark ? '#FFFFFF3D' : '#3D3F5642'
+}
+
+export function track(dark: bool): view string {
+  return dark ? '#FFFFFF2E' : '#3D3F561F'
+}
+
+export function ring(dark: bool): view string {
+  return dark ? '#B2BDFF' : '#8079FF'
+}

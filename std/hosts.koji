@@ -1,0 +1,111 @@
+// mirin's hosts, for a popover. One is kept started with nothing to show: it
+// takes a second to get ready, and a click does not wait for that.
+
+import { env, setEnv } from 'std/env'
+import { Process } from 'std/process'
+import { now } from 'std/time'
+
+// Not while the session is starting, nor while the last one opens.
+const FIRST_AFTER: f64 = 3000
+const NEXT_AFTER: f64 = 1500
+const LONGEST_WAIT: f64 = 300000
+
+export class Hosts {
+  program: string
+  // What it says of itself until it is told of a window.
+  warm: Process | null = null
+  shown: Process | null = null
+  // On their way out.
+  leaving: Process[]
+  // A window was asked for, whether or not it is still there.
+  opened: bool
+  wait: f64 = NEXT_AFTER
+  // When to start the next.
+  due: f64 = 0
+
+  static of(program: string, name: string): Hosts {
+    setEnv('MIRIN_METAL_DEFERRED', '1')
+    setEnv('MIRIN_METAL_APP_NAME', name)
+    setEnv('MIRIN_METAL_TEXT', env('MIRIN_METAL_TEXT') ?? 'grayscale')
+    let hosts = new Hosts()
+    hosts.program = program.clone()
+    hosts.due = now() + FIRST_AFTER
+    return hosts
+  }
+
+  warms() {
+    if (now() < this.due) return
+    this.due = Infinity
+    if (this.warm == null) this.starts()
+  }
+
+  // One that does not last is tried again later, and later still.
+  private starts() {
+    this.warm = Process.start([this.program]) ?? null
+    if (this.warm == null) this.later()
+  }
+
+  private later() {
+    this.due = now() + this.wait
+    this.wait = min(this.wait * 2, LONGEST_WAIT)
+  }
+
+  open(window: string) {
+    this.leave()
+    if (this.warm == null) this.starts()
+    this.shown = replace(mut this.warm, null)
+    this.opened = true
+    this.wait = NEXT_AFTER
+    this.due = now() + NEXT_AFTER
+    this.send(window)
+  }
+
+  send(text: string) {
+    if (const host = this.shown) host.send(text)
+  }
+
+  shows(): bool {
+    return this.shown != null
+  }
+
+  leave() {
+    this.opened = false
+    if (const host = replace(mut this.shown, null)) {
+      host.stop()
+      this.leaving.push(move host)
+    }
+  }
+
+  files(): i32[] {
+    let files = [this.warm?.heard?.file ?? -1, this.shown?.heard?.file ?? -1]
+    for (const host of this.leaving) files.push(host.heard.file)
+    return files
+  }
+
+  // What the one that shows something says, and the warm one of itself.
+  // `ready` is which of `files()` can be read.
+  hear(ready: bool[]): string[] {
+    for (const [i, some] of ready[2:].entries()) {
+      if (some && this.leaving[i].heard.more() == null) this.leaving[i].ends()
+    }
+    this.leaving = [host for host of replace(mut this.leaving, []) if host.heard.file >= 0]
+    const wasWarm = this.warm != null
+    let lines = ready[0] ? hearOne(mut this.warm) : []
+    if (wasWarm && this.warm == null) this.later()
+    if (ready[1]) lines.append(hearOne(mut this.shown))
+    return lines
+  }
+}
+
+// Of one that is gone, nothing is left in `slot`.
+function hearOne(mut slot: Process | null): string[] {
+  let host = replace(mut slot, null)
+  if (host == null) return []
+  const lines = host.heard.more()
+  if (lines == null) {
+    host.ends()
+    return []
+  }
+  slot = move host
+  return lines
+}

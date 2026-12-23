@@ -56,6 +56,9 @@ It needs mirin's `mirin-metal-host` on the `PATH`: the program that draws.
 - **A handler that takes its own row out** is fine: `onRemove={() => this.rows.remove(i)}`.
 - **Text goes in `<text>`**, and an element stays where it is written: to name one,
   write a function.
+- **Two tags in the source are two elements**, even where React sees one:
+  `on ? <view a /> : <view b />` takes one away and makes the other, and the focus goes
+  with it. Write one tag with `width={on ? null : 0}` if it is to stay.
 - What is shown hangs on the app alone. A `now()` in a `render` is not looked at
   again when time passes: that is what `onTick` is for.
 - **A field shows what the app says.** `onChange={text => this.name = text.trim()}`
@@ -97,6 +100,74 @@ class Egg {
 - `file={pipe} onReady={() => …}` is the same for a pipe, a socket or anything else
   that is read: `onReady` runs whenever there is more. Read it there, `Lines` from
   `std/lines` does it a line at a time, or it runs again at once.
+
+## An applet in Dashi
+
+An item in the menu bar of [Dashi](https://github.com/Netko-Labs/dashiOS), its menu,
+and a popover under it. No Bun runs for it.
+
+```koji
+import { Item, Shell, applet } from 'std/applet'
+import { Element } from 'std/ui'
+
+const MANIFEST = `{
+  "id": "dev.example.tea", "name": "Tea", "version": "0.1.0", "dashi": ">=0.5",
+  "entry": "main.tsx", "summary": "Counts cups.", "author": { "name": "You" }
+}`
+
+class Tea {
+  shell: Shell
+  cups: u32
+
+  item(): Item {
+    return {
+      title: 'Tea',
+      label: `${this.cups}`,
+      menu: [{ id: 'none', label: 'Start over', enabled: this.cups > 0 }],
+      width: 200,
+      height: 60,
+    }
+  }
+
+  select(id: string) {
+    if (id == 'none') this.cups = 0
+  }
+
+  render(): Element {
+    return (
+      <view flex={1} center background="#16161c" cornerRadius={14} onPress={() => this.cups += 1}>
+        <text color="#ffffff">One more</text>
+      </view>
+    )
+  }
+}
+
+function main() {
+  applet(new Tea(), MANIFEST)
+}
+```
+
+- `shell.open` is whether the popover is there: change it to close or open it.
+  `shell.power` is Dashi's power mode and `shell.pick(mode)` asks for another, with
+  `"permissions": ["power.mode"]` in the manifest.
+- It renders while the popover is closed too, so its timers go on.
+- `entry` is only there because Dashi wants one. Dashi's sandbox starts an applet with
+  Bun, so this one runs from a terminal and **cannot be installed from the store**.
+- No submenus, no controls in Control Center, no windows.
+
+`examples/asus` is the popover of Netko's ASUS Control 0.3.1, rewritten. Both were
+driven through the same 29 steps with the mouse and the keyboard, against Dashi's own
+applet server, mirin's host and a made-up laptop: the same calls to the hardware, and
+not one pixel differed. On the Ryzen above:
+
+| | in React, on Bun | in Koji |
+| --- | --- | --- |
+| start to an item in the bar | 25 ms | **1 ms** |
+| memory of its own | 9.7 MB | **0.7 MB** |
+| at rest, of each second | 3.5 ms | **0.9 ms** |
+| what is shipped | 877 KB, and Bun | **392 KB** |
+
+mirin's host, which draws the popover, is the same for both and not counted.
 
 ## What it is written out as
 
@@ -156,5 +227,8 @@ bun packages/mirin-metal/bench/driver.tsx --stress   # in mirin
 
 - No network of its own. A socket of yours can go in `file`.
 - `<view>`, `<text>`, `<input>`, `<svg>` and `<image>`. No long lists that draw only
-  what is seen, no grids, no drag and drop, nothing for screen readers.
-- `onPress`, `onHover`, `onContextMenu`, `onChange`, `onSubmit` and `onKey`.
+  what is seen, no grids, no drag and drop between elements.
+- `onPress`, `onHover`, `onPointer`, `onContextMenu`, `onChange`, `onSubmit`, `onKey` and
+  `onWindowKey`.
+- `role`, `label` and the states of an element are told to a screen reader. None has
+  been tried.

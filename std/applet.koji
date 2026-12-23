@@ -1,0 +1,228 @@
+// An applet in Dashi's menu bar: an item there, its menu, and a popover under
+// it. Dashi's shell is told over a socket what the item shows, and says what
+// was clicked and where the popover goes. mirin's host draws that.
+// `docs/applets.md` in dashiOS says how the two talk.
+
+import { Bar } from 'std/bar'
+import { env } from 'std/env'
+import { Event, readEvent } from 'std/event'
+import { Hosts } from 'std/hosts'
+import { Json, quote } from 'std/json'
+import { Patch } from 'std/patch'
+import { now } from 'std/time'
+import { Element, Ui, hear, show } from 'std/ui'
+
+const PROTOCOL = 4
+const HOST = '/usr/libexec/dashi/mirin-metal-host'
+
+// One with no label is a line between the others.
+export type Row = {
+  id: string = '',
+  label: string = '',
+  checked: bool | null = null,
+  enabled: bool = true,
+}
+
+export type Item = {
+  title: string,
+  // An SVG in `currentColor`, which is the menu bar's.
+  glyph: string | null = null,
+  label: string | null = null,
+  tooltip: string | null = null,
+  attention: bool = false,
+  menu: Row[] = [],
+  // How large what the app renders is, under the item.
+  width: u32 = 0,
+  height: u32 = 0,
+}
+
+// Dashi's power mode, for an applet that asks for `power.mode`.
+export type Power = {
+  // 'automatic', or one of `available`.
+  choice: string,
+  available: string[],
+  // The one in effect.
+  mode: string | null,
+}
+
+// The app's own, as a field called `shell`.
+export class Shell {
+  // Whether the popover is there. It comes and goes as this is changed.
+  open: bool
+  // Null while no shell says.
+  power: Power | null = null
+  picked: string | null = null
+
+  // Whether there is such a mode to ask for.
+  pick(mode: string): bool {
+    if (const power = this.power) {
+      if (mode == 'automatic' || mode in power.available) {
+        this.picked = mode.clone()
+        return true
+      }
+    }
+    return false
+  }
+}
+
+class Popover<App> {
+  app: App
+
+  render(): Element {
+    return (
+      <view fill flex={1} direction="column" onWindowKey={key => this.key(key)}>
+        {this.app.render()}
+      </view>
+    )
+  }
+
+  private key(key: string) {
+    if (key == 'escape') this.app.shell.open = false
+  }
+}
+
+function rowJson(row: Row): string {
+  if (row.label == '') return '{"type":"separator"}'
+  let out = new Patch()
+  out.raw('{"id":')
+  out.raw(quote(row.id))
+  out.string(',"label":', row.label)
+  out.flag(',"checked":', row.checked)
+  if (!row.enabled) out.flag(',"enabled":', false)
+  return `${out.out}}`
+}
+
+function itemJson(id: string, item: Item): string {
+  let out = new Patch()
+  out.raw('{"type":"applet","applet":{"id":')
+  out.raw(quote(id))
+  out.string(',"title":', item.title)
+  out.string(',"glyph":', item.glyph)
+  out.string(',"label":', item.label)
+  out.string(',"tooltip":', item.tooltip)
+  if (item.attention) out.flag(',"attention":', true)
+  if (item.menu.length > 0) out.raw(`,"menu":[${[rowJson(row) for row of item.menu].join(',')}]`)
+  // A click is for the popover then, and the menu is on the other button.
+  if (item.width > 0) out.raw(',"click":"activate"')
+  return `${out.out}}}\n`
+}
+
+// What Dashi has to hear of the app as it is now.
+function tell<App>(mut app: App, mut bar: Bar, mut hosts: Hosts) {
+  const item = app.item()
+  const id = quote(bar.id)
+  bar.shows(itemJson(bar.id, item))
+  if (const mode = replace(mut app.shell.picked, null)) {
+    bar.send(`{"type":"power","choice":${quote(mode)}}\n`)
+  }
+  if (item.width == 0 || !bar.connected()) app.shell.open = false
+  if (app.shell.open == bar.open) return
+  bar.open = app.shell.open
+  if (bar.open) {
+    bar.send(`{"type":"popover","id":${id},"width":${item.width},"height":${item.height}}\n`)
+  } else {
+    bar.send(`{"type":"dismiss","id":${id}}\n`)
+    hosts.leave()
+  }
+}
+
+function surface(place: Json, id: string, title: string): string {
+  const x: i32 = place.number('x') ?? 0
+  const y: i32 = place.number('y') ?? 0
+  const width: u32 = place.number('width') ?? 0
+  const height: u32 = place.number('height') ?? 0
+  const output = place.text('output')
+  let out = `{"open":{"appId":${quote(id)},"title":${quote(title)},"width":${width},"height":${height}`
+  out.append(',"surface":{"role":"layer","layer":"overlay","anchor":["top","left"],"exclusiveZone":-1')
+  out.append(`,"margin":{"top":${y},"left":${x}},"keyboard":"exclusive"`)
+  out.append(`,"namespace":${quote(place.text('namespace') ?? '')}`)
+  if (output != null) out.append(`,"output":${quote(output)}`)
+  out.append('}}}\n')
+  return out
+}
+
+function hearShell<App>(mut it: Popover<App>, mut ui: Ui, mut bar: Bar, mut hosts: Hosts, line: string) {
+  const said = Json.of(line)
+  match (said.text('type') ?? '') {
+    'activate' => it.app.shell.open = !it.app.shell.open,
+    'select' => it.app.select(said.text('item') ?? ''),
+    'popover' => {
+      // It may have been closed while the shell looked for a place.
+      if (it.app.shell.open) {
+        hosts.open(surface(said, bar.name, it.app.item().title))
+        ui.forget()
+        show(mut it, mut ui)
+        hosts.send(ui.sent())
+      }
+    },
+    'dismiss' => {
+      it.app.shell.open = false
+      bar.open = false
+      hosts.leave()
+    },
+    'power' => it.app.shell.power = Power({
+      choice: said.text('choice') ?? '',
+      available: [each.text() ?? '' for each of said.items('available')],
+      mode: said.text('mode'),
+    }),
+    'error' => {
+      console.error(`Dashi: ${said.text('message') ?? line}`)
+      // Maybe it had no place for the popover, and then nothing else says so.
+      if (!hosts.shows()) it.app.shell.open = false
+    },
+    _ => {},
+  }
+}
+
+// Shows `app` in Dashi's menu bar for as long as it runs. `app` is anything
+// with a `shell: Shell`, an `item(): Item`, a `select(id: string)` for a row of
+// the menu, and a `render(): Element` for the popover. It is rendered while
+// that is closed too, so that what it says with `every` and `file` goes on.
+export function applet<App>(
+  move app: App,
+  manifest: string,
+  host: string = env('DASHI_METAL_HOST') ?? HOST,
+) {
+  let it = Popover({ app: move app })
+  let ui = new Ui()
+  let bar = Bar.of(manifest, PROTOCOL)
+  let hosts = Hosts.of(host, it.app.item().title)
+  show(mut it, mut ui)
+  while (true) {
+    bar.connects()
+    hosts.warms()
+    tell(mut it.app, mut bar, mut hosts)
+    const at = now()
+    const files = [bar.heard.file].concat(hosts.files())
+    const ready = ui.kept.wakes.sleep(files, max(min(bar.due, hosts.due) - at, 0))
+    while (const event = ui.kept.wakes.next()) {
+      hear(mut it, mut ui, event)
+      hosts.send(ui.sent())
+    }
+    if (ready[0]) {
+      const lines = bar.heard.more()
+      if (lines == null) {
+        bar.lost()
+        it.app.shell.power = null
+      }
+      for (const line of lines ?? []) hearShell(mut it, mut ui, mut bar, mut hosts, line)
+      show(mut it, mut ui)
+      hosts.send(ui.sent())
+    }
+    const lines = hosts.hear(ready[1:])
+    for (const line of lines) {
+      const event = readEvent(line)
+      if (event.type == 'protocol') ui.kept.fields.rebases = event.rebase
+      if (event.type == 'resync') {
+        ui.forget()
+        show(mut it, mut ui)
+      } else if (event.node == 0) {
+        continue
+      } else {
+        hear(mut it, mut ui, event)
+      }
+      hosts.send(ui.sent())
+    }
+    if (bar.open && !hosts.shows() && hosts.opened) it.app.shell.open = false
+  }
+}

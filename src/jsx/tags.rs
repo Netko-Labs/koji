@@ -56,6 +56,11 @@ pub fn hands_over(event: &Ty) -> &'static [(String, Ty)] {
     vocabulary().events.get(name).map_or(&[], Vec::as_slice)
 }
 
+/// What a screen reader is told, which goes in an object of its own.
+pub fn access() -> &'static [(String, Ty)] {
+    vocabulary().events.get("Access").map_or(&[], Vec::as_slice)
+}
+
 pub fn names() -> String {
     let mut names: Vec<_> = vocabulary().tags.keys().map(|name| format!("`<{name}>`")).collect();
     names.sort();
@@ -63,8 +68,8 @@ pub fn names() -> String {
 }
 
 /// The one somebody who wrote `name` most likely meant.
-pub fn nearest<'a>(name: &str, of: &'a [(String, Ty)]) -> Option<&'a str> {
-    let near = of.iter().map(|(other, _)| (apart(name, other), other.as_str())).min()?;
+pub fn nearest<'a>(name: &str, of: impl Iterator<Item = &'a (String, Ty)>) -> Option<&'a str> {
+    let near = of.map(|(other, _)| (apart(name, other), other.as_str())).min()?;
     (near.0 <= 1 + name.len() / 4).then_some(near.1)
 }
 

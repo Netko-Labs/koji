@@ -1,0 +1,61 @@
+import { Json, quote } from 'std/json'
+import { env, setEnv } from 'std/env'
+import { Process } from 'std/process'
+import { names } from 'std/fs'
+
+test 'a path goes as deep as it has to' {
+  const it = Json.of(' { "a" : { "b.c": 1, "l": [ 1.5 , "two", [], {"x": -3} ] }, "on": true, "no": null, "e\\u0078": "\\\"é\\ud83d\\ude00\\n" } ')
+  assert it.number('a.l.0') == 1.5
+  assert it.text('a.l.1') == 'two'
+  const x: i32 | null = it.number('a.l.3.x')
+  assert x == -3
+  assert it.flag('on') == true && it.flag('no') == null && it.has('no')
+  assert it.text('ex') == '"é😀\n'
+  assert it.names() == ['a', 'on', 'no', 'ex']
+  assert it.names('a') == ['b.c', 'l']
+  assert it.items('a.l').length == 4
+  assert it.items('a.l')[3].raw == '{"x": -3}'
+}
+
+test 'what is not there is null' {
+  const it = Json.of('{"a":[1,2],"t":"x"}')
+  assert !it.has('b') && !it.has('a.2') && !it.has('a.x') && !it.has('t.0') && it.at('a.0.b') == null
+  assert it.text('a') == null && it.flag('t') == null && it.items('t').length == 0
+  const n: u32 | null = it.number('t')
+  assert n == null
+}
+
+test 'what is not JSON does no harm' {
+  for (const text of ['', ' ', '{', '[', ']', '}', '{"a', '{"a"', '{"a":', '{"a":]', '[1,', '[,]', '{]', '"', '"\\', '{"a":"\\u12', '[[[}', '1 2', '{"a":1]]]']) {
+    const it = Json.of(text)
+    it.names()
+    it.items('a.0')
+    it.text('a')
+    it.text()
+  }
+}
+
+test 'quoting comes back as it was' {
+  const text = 'a "b" \\ \n\t é 😀'
+  assert Json.of(quote(text)).text() == text
+}
+
+test 'a program is heard, and how it ended' {
+  let it = Process.start(['sh', '-c', 'read x; echo "got $x"; echo no >&2; exit 3'], errors: true) ?? panic('no sh')
+  it.send('this\n')
+  let all: string[] = []
+  while (const lines = it.heard.more()) all.append(lines)
+  assert all == ['got this', 'no']
+  assert it.ends() == 3
+}
+
+test 'the environment is passed on' {
+  assert env('KOJI_NOT_SET') == null
+  setEnv('KOJI_SET', 'yes, é')
+  assert env('KOJI_SET') == 'yes, é'
+}
+
+test 'what is in a folder' {
+  assert 'json.koji' in names('tests/ui')
+  assert names('/nowhere') == []
+}

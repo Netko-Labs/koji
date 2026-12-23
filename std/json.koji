@@ -1,0 +1,233 @@
+// JSON, read where it stands: nothing is built until something is asked for,
+// and a path to what is not there is no more than null.
+
+const QUOTE: u8 = 34
+const BACKSLASH: u8 = 92
+const COLON: u8 = 58
+const OPENS: u8 = 123
+const CLOSES: u8 = 125
+const LIST: u8 = 91
+const LIST_END: u8 = 93
+const COMMA: u8 = 44
+const SPACE: u8 = 32
+const U: u8 = 117
+const HEX = '0123456789abcdef'
+// What stands for half a character.
+const UNKNOWN: u32 = 0xfffd
+
+// Something inside a list or an object. Its name is where it starts in a list.
+type Part = { name: usize, start: usize, end: usize }
+
+export class Json {
+  raw: string
+
+  static of(text: string): Json {
+    return Json({ raw: text.clone() })
+  }
+
+  // A path is names with dots between, and numbers from 0 in a list:
+  // `fans.0.rpm`. No path is all of it.
+  has(path: string): bool {
+    return found(this.raw, path) != null
+  }
+
+  at(path: string): Json | null {
+    const it = this.part(path)
+    return it != null ? Json.of(it) : null
+  }
+
+  text(path: string = ''): string | null {
+    const it = this.part(path) ?? ''
+    return it.bytes().at(0) == QUOTE ? quoted(it, 0)[0] : null
+  }
+
+  number<T extends Number>(path: string = ''): T | null {
+    return (this.part(path) ?? '').parse()
+  }
+
+  flag(path: string = ''): bool | null {
+    return match (this.part(path) ?? '') { 'true' => true, 'false' => false, _ => null }
+  }
+
+  // What is in a list, or in an object.
+  items(path: string = ''): Json[] {
+    const it = this.part(path) ?? ''
+    return [Json.of(it[part.start:part.end]) for part of parts(it, 0)]
+  }
+
+  names(path: string = ''): string[] {
+    const it = this.part(path) ?? ''
+    return it.startsWith('{') ? [quoted(it, part.name)[0] for part of parts(it, 0)] : []
+  }
+
+  private part(path: string): view string | null {
+    const part = found(this.raw, path)
+    return part != null ? this.raw[part.start:part.end] : null
+  }
+}
+
+// `text` as JSON has it, quotes and all.
+export function quote(text: string): string {
+  let out = '"'
+  escape(text, mut out)
+  out.append('"')
+  return out
+}
+
+export function escape(text: string, mut out: string) {
+  let from: usize = 0
+  for (const [i, byte] of text.bytes().entries()) {
+    if (byte < SPACE || byte == QUOTE || byte == BACKSLASH) {
+      out.append(text[from:i])
+      out.append('\\u00')
+      out.append(HEX[byte / 16:byte / 16 + 1])
+      out.append(HEX[byte % 16:byte % 16 + 1])
+      from = i + 1
+    }
+  }
+  out.append(text[from:])
+}
+
+function found(text: string, path: string): Part | null {
+  const bytes = text.bytes()
+  const start = spaces(bytes, 0)
+  if (start == bytes.length) return null
+  let here: Part = { name: start, start, end: text.trimEnd().length }
+  if (path == '') return here
+  for (const name of path.split('.')) {
+    const list = bytes[here.start] == LIST
+    const index: usize | null = list ? name.parse() : null
+    let next: Part | null = null
+    for (const [i, part] of parts(text, here.start).entries()) {
+      if (list ? index == i : quoted(text, part.name)[0] == name) {
+        next = part
+        break
+      }
+    }
+    if (next == null) return null
+    here = next
+  }
+  return here
+}
+
+function parts(text: string, start: usize): Part[] {
+  const bytes = text.bytes()
+  const list = bytes.at(start) == LIST
+  if (!list && bytes.at(start) != OPENS) return []
+  let all: Part[] = []
+  let at = spaces(bytes, start + 1)
+  while (at < bytes.length && bytes[at] != CLOSES && bytes[at] != LIST_END) {
+    const name = at
+    if (!list) {
+      if (bytes[at] != QUOTE) break
+      at = spaces(bytes, quoted(text, at)[1])
+      if (at >= bytes.length || bytes[at] != COLON) break
+      at = spaces(bytes, at + 1)
+    }
+    const end = skipped(bytes, at)
+    if (end == at) break
+    all.push({ name, start: at, end: at + text[at:end].trimEnd().length })
+    at = end
+    if (at < bytes.length && bytes[at] == COMMA) at = spaces(bytes, at + 1)
+  }
+  return all
+}
+
+function spaces(bytes: u8[], start: usize): usize {
+  let at = start
+  while (at < bytes.length && bytes[at] <= SPACE) at += 1
+  return at
+}
+
+// Where the value that starts here ends.
+export function skipped(bytes: u8[], start: usize): usize {
+  let depth: usize = 0
+  let text = false
+  let at = start
+  while (at < bytes.length) {
+    const byte = bytes[at]
+    if (text) {
+      if (byte == BACKSLASH) at += 1
+      if (byte == QUOTE) text = false
+    } else if (byte == QUOTE) {
+      text = true
+    } else if (byte == OPENS || byte == LIST) {
+      depth += 1
+    } else if (depth == 0 && (byte == COMMA || byte == CLOSES || byte == LIST_END)) {
+      return at
+    } else if (byte == CLOSES || byte == LIST_END) {
+      depth -= 1
+    }
+    at += 1
+  }
+  return bytes.length
+}
+
+// The text that opens at `start`, and where what follows it is.
+export function quoted(line: string, start: usize): [string, usize] {
+  const bytes = line.bytes()
+  let out: u8[] = []
+  let at = start + 1
+  let from = at
+  while (at < bytes.length && bytes[at] != QUOTE) {
+    if (bytes[at] != BACKSLASH || at + 1 >= bytes.length) {
+      at += 1
+      continue
+    }
+    out.append(bytes[from:at])
+    if (bytes[at + 1] == U) {
+      const code = hex(bytes, at + 2)
+      at += 6
+      const other = 0xd800 <= code < 0xdc00 ? low(bytes, at) : null
+      if (other != null) {
+        at += 6
+        encode(0x10000 + ((code & 0x3ff) << 10 | other & 0x3ff), mut out)
+      } else {
+        encode(0xd800 <= code < 0xe000 ? UNKNOWN : code, mut out)
+      }
+    } else {
+      out.push(match (bytes[at + 1]) { 110 => 10, 116 => 9, 114 => 13, 98 => 8, 102 => 12, other => other })
+      at += 2
+    }
+    from = at
+  }
+  const end = min(at, bytes.length)
+  out.append(bytes[min(from, end):end])
+  return [isText(out) ? __text(out).clone() : '', end + 1]
+}
+
+// The second half of a character that takes two.
+function low(bytes: u8[], at: usize): u32 | null {
+  if (at + 6 > bytes.length || bytes[at] != BACKSLASH || bytes[at + 1] != U) return null
+  const code = hex(bytes, at + 2)
+  return 0xdc00 <= code < 0xe000 ? code : null
+}
+
+function hex(bytes: u8[], at: usize): u32 {
+  let code: u32 = 0
+  for (const i of at..min(at + 4, bytes.length)) {
+    const byte = u32(bytes[i])
+    const digit = byte <= 57 ? byte & 15 : (byte & 7) + 9
+    code = code << 4 | digit
+  }
+  return code
+}
+
+function encode(code: u32, mut out: u8[]) {
+  const last = u8(0x80 | code & 63)
+  if (code < 0x80) {
+    out.push(u8(code))
+  } else if (code < 0x800) {
+    out.push(u8(0xc0 | code >> 6))
+    out.push(last)
+  } else {
+    if (code < 0x10000) {
+      out.push(u8(0xe0 | code >> 12))
+    } else {
+      out.push(u8(0xf0 | code >> 18 & 7))
+      out.push(u8(0x80 | code >> 12 & 63))
+    }
+    out.push(u8(0x80 | code >> 6 & 63))
+    out.push(last)
+  }
+}
