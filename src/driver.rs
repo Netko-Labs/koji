@@ -39,6 +39,10 @@ pub struct Options {
     pub sanitize: bool,
 }
 
+/// Four times what LLVM lets a loop grow when it is split by a question whose
+/// answer holds for all of it. Rows of pixels ask many.
+const SPLITS: &str = "-unswitch-threshold=200";
+
 /// What was written, the thing itself first.
 pub type Built = Vec<PathBuf>;
 
@@ -127,6 +131,7 @@ fn objects(module: &Module, dir: &Path, options: &Options) -> Result<Vec<PathBuf
                     let object = source.with_extension("o");
                     let mut clang = Command::new("clang");
                     clang.args(["-O3", "-Wno-override-module", "-c", "-fPIC"]).args(cpu);
+                    clang.args(["-mllvm", SPLITS]);
                     if options.sanitize {
                         clang.arg("-fsanitize=address");
                     }

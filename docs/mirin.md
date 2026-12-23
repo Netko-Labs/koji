@@ -56,15 +56,17 @@ an insert, median, on a Ryzen AI 9 HX 370:
 | Rust, SSE2 intrinsics | 44 | 47 | 53 | 24 |
 | Blood v0.0.19 | 62 | 66 | 75 | 31 |
 | Koji v0, through Rust | 66 | 72 | 82 | 30 |
-| **Koji** | 46 | 50 | 55 | 24 |
+| **Koji** | 39 | 40 | 45 | 20 |
 
 | For x86-64-v3 | small updates | scrolling | everything | small scenes |
 | --- | --- | --- | --- | --- |
 | Rust, an array of structs | 64 | 69 | 77 | 18 |
 | Rust, SSE2 intrinsics | 42 | 46 | 50 | 22 |
 | Blood v0.0.19 | 51 | 54 | 61 | 26 |
-| **Koji** | 38 | 41 | 45 | 21 |
+| **Koji** | 39 | 40 | 45 | 20 |
 
+- Koji's two rows are one binary: it carries a version for v3 and picks it. Held
+  to SSE2 it takes 46, 50, 55 and 24.
 - The `.koji` is the same file in both Koji rows, 116 lines, 29 of them tests.
 - Koji and Blood check integer overflow here, and the Rust ones do not.
 - The intrinsics are four lanes wide on v3 too. Written again for eight they would

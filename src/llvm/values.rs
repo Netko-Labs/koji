@@ -58,26 +58,6 @@ impl Gen<'_> {
         }
     }
 
-    fn pick_one(&mut self, test: &Expr, yes: &Expr, no: &Expr) -> String {
-        let test = self.imm(test);
-        let ty = self.imm_ty(&yes.ty);
-        let (then, other, end) =
-            (self.new_block("then"), self.new_block("else"), self.new_block("end"));
-        self.choose(&test, &then, &other);
-        let mut ways = Vec::new();
-        for (block, side) in [(&then, yes), (&other, no)] {
-            self.start(block);
-            let value = self.deeper(|g| g.imm(side));
-            ways.push(format!("[ {value}, %{} ]", self.f.here));
-            self.jump(&end);
-        }
-        self.start(&end);
-        if ty == "void" {
-            return String::new();
-        }
-        self.let_(format!("phi {ty} {}", ways.join(", ")))
-    }
-
     fn lanes_of(&mut self, e: &Expr, items: &[Expr]) -> String {
         let (whole, of) = (self.imm_ty(&e.ty), self.imm_ty(&Self::element(&e.ty)));
         let mut all = "poison".to_string();

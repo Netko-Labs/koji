@@ -1,13 +1,14 @@
 //! One library or program for every x86-64 there is: each way in is compiled
-//! for three kinds of processor, and the first call sees which this one is.
+//! for two kinds of processor, and the first call sees which this one is.
+//! AVX-512 is not a third: its compares end in registers slow to read from,
+//! and searching boxes took 16% longer with it.
 
 use std::fmt::Write;
 
 use crate::llvm::{Exported, Module};
 
-/// What is compiled, the most able first. `koji.cpu` counts the same way.
-pub const LEVELS: [(&str, &str); 3] =
-    [("x86-64-v4", ".v4"), ("x86-64-v3", ".v3"), ("x86-64", ".v1")];
+/// What is compiled, the most able first.
+pub const LEVELS: [(&str, &str); 2] = [("x86-64-v3", ".v3"), ("x86-64", ".v1")];
 
 pub fn here() -> bool {
     std::env::consts::ARCH == "x86_64"
@@ -35,8 +36,8 @@ pub fn doors(module: &Module) -> String {
             "void" => format!("  tail call void {call}\n  ret void\n"),
             _ => format!("  %r = tail call {ret} {call}\n  ret {kind} %r\n"),
         };
-        let [best, good, any] = LEVELS.map(|(_, suffix)| format!("@\"{name}{suffix}\""));
-        for level in [&best, &good, &any] {
+        let [best, any] = LEVELS.map(|(_, suffix)| format!("@\"{name}{suffix}\""));
+        for level in [&best, &any] {
             let _ = writeln!(text, "declare hidden {ret} {level}({params})");
         }
         let _ = write!(
@@ -48,11 +49,8 @@ define {ret} @\"{name}\"({params}) nounwind {{
 {}}}
 
 define internal {ret} @\"first.{name}\"({params}) nounwind noinline cold {{
-  %level = call i32 @koji.cpu()
-  %is3 = icmp uge i32 %level, 3
-  %is4 = icmp uge i32 %level, 4
-  %most = select i1 %is3, ptr {good}, ptr {any}
-  %to = select i1 %is4, ptr {best}, ptr %most
+  %able = call i1 @koji.able()
+  %to = select i1 %able, ptr {best}, ptr {any}
   store atomic ptr %to, ptr @\"to.{name}\" monotonic, align 8
 {}}}
 
@@ -64,15 +62,15 @@ define internal {ret} @\"first.{name}\"({params}) nounwind noinline cold {{
     text
 }
 
-/// 1, 3 or 4, by the features the x86-64 levels are defined by and whether the
-/// system saves the registers they use.
+/// Whether all that x86-64-v3 is defined by is there, and the system saves the
+/// registers it uses.
 const CPU: &str = r#"
 define internal { i32, i32, i32, i32 } @koji.cpuid(i32 %leaf) nounwind {
   %r = call { i32, i32, i32, i32 } asm sideeffect "cpuid", "={ax},={bx},={cx},={dx},{ax},{cx},~{dirflag},~{fpsr},~{flags}"(i32 %leaf, i32 0)
   ret { i32, i32, i32, i32 } %r
 }
 
-define internal i32 @koji.cpu() nounwind {
+define internal i1 @koji.able() nounwind {
 start:
   %zero = call { i32, i32, i32, i32 } @koji.cpuid(i32 0)
   %leaves = extractvalue { i32, i32, i32, i32 } %zero, 0
@@ -101,19 +99,10 @@ more:
   %ymm = and i32 %x, 6
   %oky = icmp eq i32 %ymm, 6
   %a = and i1 %ok8, %ok7
-  %is3 = and i1 %a, %oky
-  br i1 %is3, label %able, label %plain
-able:
-  ; avx512f avx512dq avx512cd avx512bw avx512vl
-  %m9 = and i32 %b7, -805109760
-  %ok9 = icmp eq i32 %m9, -805109760
-  %zmm = and i32 %x, 230
-  %okz = icmp eq i32 %zmm, 230
-  %is4 = and i1 %ok9, %okz
-  %level = select i1 %is4, i32 4, i32 3
-  ret i32 %level
+  %able = and i1 %a, %oky
+  ret i1 %able
 plain:
-  ret i32 1
+  ret i1 false
 }
 
 "#;

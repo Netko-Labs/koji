@@ -3,6 +3,7 @@
 
 mod arith;
 mod calls;
+mod choices;
 mod consts;
 mod convert;
 mod glue;

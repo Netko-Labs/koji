@@ -34,6 +34,21 @@ hole.
   There are no flags, and LLVM removes what it can see is empty.
 - Views are pointers marked `noalias`, which the ownership pass has earned.
 
+## Speed
+
+LLVM makes lanes of a loop if it is handed the right loop. So:
+
+- A struct of small whole numbers moves as one word (`src/llvm/words.rs`).
+- A float becomes a small number with a clamp and a cut, and `round` in front of
+  that is half a step more, never a call (`src/llvm/convert.rs`).
+- `? :`, `&&` and `||` compute both sides when that is cheap and cannot end the
+  program (`src/llvm/choices.rs`).
+- `koji build` compiles all of it twice, for any x86-64 and for x86-64-v3. Each
+  way in goes through a pointer that its first call sets, by `cpuid`
+  (`src/cpus.rs`). `--cpu NAME` makes one version only.
+
+What that comes to is in [pixels.md](pixels.md).
+
 ## What is not ours
 
 LLVM optimizes and writes the machine code, `clang` drives it and links, and the

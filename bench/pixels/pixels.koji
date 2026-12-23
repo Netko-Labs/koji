@@ -1,0 +1,115 @@
+export type Pixel = { r: u8, g: u8, b: u8, a: u8 }
+
+export function swapRedBlue(mut pixels: Pixel[]) {
+  for (mut p of pixels) p = { r: p.b, g: p.g, b: p.r, a: p.a }
+}
+
+export function toStraightBgra(mut pixels: Pixel[]) {
+  for (mut p of pixels) {
+    const a = f32(p.a) / 255
+    p = p.a > 0
+      ? { r: u8(f32(p.b) / a), g: u8(f32(p.g) / a), b: u8(f32(p.r) / a), a: p.a }
+      : { r: p.b, g: p.g, b: p.r, a: p.a }
+  }
+}
+
+export function premultiplyBgra(mut pixels: Pixel[]) {
+  for (mut p of pixels) {
+    const a = u32(p.a)
+    p = { r: u8.wrap(u32(p.b) * a / 255), g: u8.wrap(u32(p.g) * a / 255), b: u8.wrap(u32(p.r) * a / 255), a: p.a }
+  }
+}
+
+export function copyBgra(from: Pixel[], mut to: Pixel[], width: usize, stride: usize) {
+  for (const y of 0..from.length / width) {
+    const row = from[y * width:y * width + width]
+    for (mut [p, q] of zip(to[y * stride:y * stride + width], row)) {
+      p = { r: q.b, g: q.g, b: q.r, a: q.a }
+    }
+  }
+}
+
+function blend(mut p: Pixel, color: Pixel, coverage: f32) {
+  const alpha = f32(color.a) / 255 * min(coverage, 1)
+  const rest = 1 - alpha
+  p = coverage <= 0 ? p : {
+    r: u8(round(f32(color.r) * alpha + f32(p.r) * rest)),
+    g: u8(round(f32(color.g) * alpha + f32(p.g) * rest)),
+    b: u8(round(f32(color.b) * alpha + f32(p.b) * rest)),
+    a: u8(round(alpha * 255 + f32(p.a) * rest)),
+  }
+}
+
+export type Shape = { cx: f32, cy: f32, width: f32, height: f32, radius: f32, stroke: f32 }
+
+// `stroke` 0 or less fills it.
+export function rounded(mut pixels: Pixel[], width: usize, height: usize, s: Shape, color: Pixel) {
+  const [hw, hh] = [s.width / 2, s.height / 2]
+  const radius = min(min(s.radius, hw), hh)
+  const [x0, x1] = [max(i32(floor(s.cx - hw - 1)), 0), min(i32(ceil(s.cx + hw + 1)) + 1, i32(width))]
+  const [y0, y1] = [max(i32(floor(s.cy - hh - 1)), 0), min(i32(ceil(s.cy + hh + 1)) + 1, i32(height))]
+  if (x0 >= x1) return
+  for (const y of y0..y1) {
+    const qy = abs(f32(y) + 0.5 - s.cy) - (hh - radius)
+    const down = max(qy, 0) * max(qy, 0)
+    const row = usize(y) * width
+    for (mut [p, x] of zip(pixels[row + usize(x0):row + usize(x1)], x0..x1)) {
+      const qx = abs(f32(x) + 0.5 - s.cx) - (hw - radius)
+      const outside = sqrt(max(qx, 0) * max(qx, 0) + down)
+      const edge = outside + min(max(qx, qy), 0) - radius
+      const distance = s.stroke > 0 ? abs(edge + s.stroke / 2) - s.stroke / 2 : edge
+      blend(mut p, color, clamp(0.5 - distance, 0, 1))
+    }
+  }
+}
+
+// The top two corners cut round, over everything.
+export function fillTopRounded(mut pixels: Pixel[], width: usize, height: usize, radius: f32, color: Pixel) {
+  const [w, h] = [f32(width), f32(height)]
+  for (const y of 0..i32(height)) {
+    const py = f32(y) + 0.5
+    const row = usize(y) * width
+    for (mut [p, x] of zip(pixels[row:row + width], 0..i32(width))) {
+      const px = f32(x) + 0.5
+      const cx = px < radius ? radius : w - radius
+      const distance = sqrt((px - cx) * (px - cx) + (py - radius) * (py - radius))
+      const corner = py < radius && (px < radius || px > w - radius)
+      const whole: f32 = py <= h ? 1 : 0
+      blend(mut p, color, corner ? clamp(radius - distance + 0.5, 0, 1) : whole)
+    }
+  }
+}
+
+// Which old ones a new pixel covers along one side, and how much of each.
+type Cover = { first: usize, weights: f32[] }
+
+function covers(count: usize, step: f32, most: usize): Cover[] {
+  return (0..count).map(n => {
+    const [from, to] = [f32(n) * step, f32(n + 1) * step]
+    const [first, last] = [usize(floor(from)), min(usize(ceil(to)), most)]
+    const weights = (first..last).map(s => min(to, f32(s) + 1) - max(from, f32(s)))
+    return Cover({ first, weights })
+  })
+}
+
+export function resample(pixels: Pixel[], width: usize, height: usize, mut out: Pixel[], toWidth: usize, toHeight: usize) {
+  const across = covers(toWidth, f32(width) / f32(toWidth), width)
+  const down = covers(toHeight, f32(height) / f32(toHeight), height)
+  for (const [y, rows] of down.entries()) {
+    for (mut [to, columns] of zip(out[y * toWidth:y * toWidth + toWidth], across)) {
+      let total: f32[4] = 0
+      let area: f32 = 0
+      for (const [sy, wy] of rows.weights.entries()) {
+        const start = (rows.first + sy) * width + columns.first
+        for (const [p, wx] of zip(pixels[start:start + columns.weights.length], columns.weights)) {
+          const weight = wy * wx
+          if (weight <= 0) continue
+          total += [f32(p.r), f32(p.g), f32(p.b), f32(p.a)] * weight
+          area += weight
+        }
+      }
+      const mean: u8[4] = u8(round(total / max(area, 0.00000011920929)))
+      to = { r: mean[0], g: mean[1], b: mean[2], a: mean[3] }
+    }
+  }
+}
