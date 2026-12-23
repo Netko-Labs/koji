@@ -1,17 +1,16 @@
-//! Kome compiles to plain Rust: TypeScript's syntax, Python's shortcuts, and
-//! rustc for the ownership checks and the machine code.
+//! Kome compiles itself: TypeScript's syntax and Python's shortcuts, checked,
+//! owned and written out as LLVM's text by this crate, which `clang` turns
+//! into machine code.
 
 mod ast;
-pub mod diag;
-mod emit;
+mod check;
+mod diag;
+mod driver;
+mod hir;
 mod lexer;
+mod llvm;
 mod parser;
-pub mod rt;
+mod program;
 mod types;
 
-pub use emit::Output;
-
-/// Compiles the source of one `.kome` file.
-pub fn compile(source: &str) -> diag::Res<Output> {
-    emit::emit(&parser::parse(source)?)
-}
+pub use driver::{Built, Cpu, Kind, Options, build, check};

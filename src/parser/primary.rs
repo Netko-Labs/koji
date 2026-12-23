@@ -11,7 +11,6 @@ impl Parser {
             Tok::Int(n) => ExprKind::Int(n),
             Tok::Float(n) => ExprKind::Float(n),
             Tok::Str(s) => ExprKind::Str(s),
-            Tok::Rust(code) => ExprKind::Rust(code),
             Tok::Template(parts) => ExprKind::Template(template(parts)?),
             Tok::Punct("(") => {
                 let inner = self.expr()?;

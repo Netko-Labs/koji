@@ -1,0 +1,226 @@
+// Maps and sets keep what they hold in the order it came, in plain arrays. A
+// table beside them says where each key is.
+
+const FREE = 0
+const GONE: u32 = 0xffffffff
+
+// Where `key` is, or null. A slot holds one more than the number of an entry.
+function find<K>(slots: u32[], hashes: u64[], keys: K[], key: K, hash: u64): usize | null {
+  if (slots.length == 0) return null
+  let at = usize.wrap(hash) & slots.length - 1
+  while (true) {
+    const slot = slots[at]
+    if (slot == FREE) return null
+    if (slot != GONE) {
+      const entry = usize(slot - 1)
+      if (hashes[entry] == hash && keys[entry] == key) return at
+    }
+    at = at + 1 & slots.length - 1
+  }
+}
+
+function hashOf<K>(key: K): u64 {
+  // The table looks at the low bits, and a multiply leaves its best in the
+  // high ones. 0 is for an entry taken out.
+  return rotateLeft(__hash(key, 0), 26) | 1 << 63
+}
+
+function place(mut slots: u32[], hash: u64, entry: usize) {
+  let at = usize.wrap(hash) & slots.length - 1
+  while (slots[at] != FREE) at = at + 1 & slots.length - 1
+  slots[at] = u32(entry + 1)
+}
+
+// A table twice as large as it needs to be, once it is three quarters full.
+function makeRoom(mut slots: u32[], hashes: u64[], live: usize) {
+  if ((hashes.length + 1) * 4 <= slots.length * 3) return
+  let size: usize = 8
+  while (size < (live + 1) * 2) size *= 2
+  slots.clear()
+  slots.resize(size, FREE)
+  for (const [i, hash] of hashes.entries()) {
+    if (hash != 0) place(mut slots, hash, i)
+  }
+}
+
+export class Map<K, V> {
+  hashes: u64[]
+  keys: K[]
+  values: V[]
+  slots: u32[]
+  live: usize = 0
+
+  size(): usize {
+    return this.live
+  }
+
+  get(key: K): view V | null {
+    const at = find(this.slots, this.hashes, this.keys, key, hashOf(key))
+    if (at == null) return null
+    return this.values[this.slots[at] - 1]
+  }
+
+  has(key: K): bool {
+    return find(this.slots, this.hashes, this.keys, key, hashOf(key)) != null
+  }
+
+  set(move key: K, move value: V) {
+    const hash = hashOf(key)
+    const at = find(this.slots, this.hashes, this.keys, key, hash)
+    if (at != null) {
+      this.values[this.slots[at] - 1] = move value
+      return
+    }
+    this.pack()
+    makeRoom(mut this.slots, this.hashes, this.live)
+    place(mut this.slots, hash, this.keys.length)
+    this.hashes.push(hash)
+    this.keys.push(move key)
+    this.values.push(move value)
+    this.live += 1
+  }
+
+  delete(key: K): V | null {
+    const at = find(this.slots, this.hashes, this.keys, key, hashOf(key))
+    if (at == null) return null
+    const entry = this.slots[at] - 1
+    this.slots[at] = GONE
+    this.hashes[entry] = 0
+    this.live -= 1
+    this.keys[entry] = __zero()
+    return move this.values[entry]
+  }
+
+  clear() {
+    this.hashes.clear()
+    this.keys.clear()
+    this.values.clear()
+    this.slots.clear()
+    this.live = 0
+  }
+
+  // Closes the gaps, once half of it is gaps.
+  private pack() {
+    if (this.hashes.length < 16 || this.live * 2 > this.hashes.length) return
+    let to: usize = 0
+    for (const from of 0..this.hashes.length) {
+      if (this.hashes[from] != 0) {
+        if (from != to) {
+          this.hashes.swap(from, to)
+          this.keys.swap(from, to)
+          this.values.swap(from, to)
+        }
+        to += 1
+      }
+    }
+    this.hashes.truncate(to)
+    this.keys.truncate(to)
+    this.values.truncate(to)
+    this.slots.clear()
+  }
+
+  equals(other: Map<K, V>): bool {
+    if (this.live != other.live) return false
+    for (const [key, value] of this) {
+      const there = other.get(key)
+      if (there == null || there != value) return false
+    }
+    return true
+  }
+
+  show(mut out: string) {
+    out += `Map(${this.live}) {`
+    let first = true
+    for (const [key, value] of this) {
+      out.append(first ? ' ' : ', ')
+      first = false
+      __show(key, out)
+      out.append(' => ')
+      __show(value, out)
+    }
+    out.append(first ? '}' : ' }')
+  }
+}
+
+export class Set<T> {
+  hashes: u64[]
+  keys: T[]
+  slots: u32[]
+  live: usize = 0
+
+  size(): usize {
+    return this.live
+  }
+
+  has(item: T): bool {
+    return find(this.slots, this.hashes, this.keys, item, hashOf(item)) != null
+  }
+
+  // Whether it is new.
+  add(move item: T): bool {
+    const hash = hashOf(item)
+    if (find(this.slots, this.hashes, this.keys, item, hash) != null) return false
+    this.pack()
+    makeRoom(mut this.slots, this.hashes, this.live)
+    place(mut this.slots, hash, this.keys.length)
+    this.hashes.push(hash)
+    this.keys.push(move item)
+    this.live += 1
+    return true
+  }
+
+  // Whether it was there.
+  delete(item: T): bool {
+    const at = find(this.slots, this.hashes, this.keys, item, hashOf(item))
+    if (at == null) return false
+    const entry = this.slots[at] - 1
+    this.slots[at] = GONE
+    this.hashes[entry] = 0
+    this.keys[entry] = __zero()
+    this.live -= 1
+    return true
+  }
+
+  clear() {
+    this.hashes.clear()
+    this.keys.clear()
+    this.slots.clear()
+    this.live = 0
+  }
+
+  private pack() {
+    if (this.hashes.length < 16 || this.live * 2 > this.hashes.length) return
+    let to: usize = 0
+    for (const from of 0..this.hashes.length) {
+      if (this.hashes[from] != 0) {
+        if (from != to) {
+          this.hashes.swap(from, to)
+          this.keys.swap(from, to)
+        }
+        to += 1
+      }
+    }
+    this.hashes.truncate(to)
+    this.keys.truncate(to)
+    this.slots.clear()
+  }
+
+  equals(other: Set<T>): bool {
+    if (this.live != other.live) return false
+    for (const item of this) {
+      if (!other.has(item)) return false
+    }
+    return true
+  }
+
+  show(mut out: string) {
+    out += `Set(${this.live}) {`
+    let first = true
+    for (const item of this) {
+      out.append(first ? ' ' : ', ')
+      first = false
+      __show(item, out)
+    }
+    out.append(first ? '}' : ' }')
+  }
+}

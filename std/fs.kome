@@ -1,0 +1,56 @@
+// Files, whole.
+
+extern function open(path: u8[], flags: i32, mode: i32): i32
+extern function read(file: i32, mut into: u8[], size: usize): isize
+extern function write(file: i32, from: u8[], size: usize): isize
+extern function close(file: i32): i32
+
+const READ = 0
+const WRITE = 0x241
+const MODE = 0o644
+const CHUNK = 65536
+
+function opened(path: string, flags: i32): i32 throws string {
+  const file = open(`${path}\0`.bytes(), flags, MODE)
+  if (file < 0) throw `cannot open ${path}`
+  return file
+}
+
+export function readBytes(path: string): u8[] throws string {
+  const file = try opened(path, READ)
+  let all: u8[] = []
+  let chunk: u8[] = []
+  chunk.resize(CHUNK, 0)
+  while (true) {
+    const size = read(file, mut chunk, CHUNK)
+    if (size < 0) {
+      close(file)
+      throw `cannot read ${path}`
+    }
+    if (size == 0) break
+    all.append(chunk[:size])
+  }
+  close(file)
+  return all
+}
+
+export function readText(path: string): string throws string {
+  const bytes = try readBytes(path)
+  if (!isText(bytes)) throw `${path} is not text`
+  return __text(bytes).clone()
+}
+
+export function writeText(path: string, text: string) throws string {
+  const file = try opened(path, WRITE)
+  const bytes = text.bytes()
+  let from: usize = 0
+  while (from < bytes.length) {
+    const size = write(file, bytes[from:], bytes.length - from)
+    if (size <= 0) {
+      close(file)
+      throw `cannot write ${path}`
+    }
+    from += usize(size)
+  }
+  close(file)
+}

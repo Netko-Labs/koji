@@ -1,0 +1,74 @@
+// Whole numbers: shown, read, compared, hashed.
+
+const ZERO = 48
+const MINUS = 45
+const PLUS = 43
+
+export function showInt<T>(value: T, mut out: string) {
+  let digits: u8[20] = 0
+  let at: usize = 20
+  const negative = value < 0
+  let rest: u64 = negative ? wrapSub(0, u64.wrap(value)) : u64.wrap(value)
+  while (true) {
+    at -= 1
+    digits[at] = u8.wrap(rest % 10) + ZERO
+    rest = rest / 10
+    if (rest == 0) break
+  }
+  if (negative) out.append('-')
+  out.append(__text(digits[at:]))
+}
+
+export function parseInt<T extends Number>(text: string): T | null {
+  const bytes = text.bytes()
+  const minus = bytes.length > 0 && bytes[0] == MINUS
+  const signed = minus || bytes.length > 0 && bytes[0] == PLUS
+  const digits = bytes[signed ? 1 : 0:]
+  if (digits.length == 0) return null
+  let value: u64 = 0
+  for (const digit of digits) {
+    if (!(ZERO <= digit <= ZERO + 9)) return null
+    const more = u64(digit - ZERO)
+    if (value > (u64.MAX - more) / 10) return null
+    value = value * 10 + more
+  }
+  if (minus) {
+    const least = wrapSub(0, u64.wrap(T.MIN))
+    return value <= least ? T.wrap(wrapSub(0, value)) : null
+  }
+  return value <= u64.wrap(T.MAX) ? T.wrap(value) : null
+}
+
+export function compareNumbers<T>(a: T, b: T): i32 {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+export function powInt<T extends Number>(base: T, power: T): T {
+  if (power < 0) panic('a whole number has no negative power')
+  let result = 1
+  let square = base
+  let left = u64.wrap(power)
+  while (left > 0) {
+    if (left % 2 == 1) result *= square
+    left = left / 2
+    if (left > 0) square *= square
+  }
+  return result
+}
+
+// A multiply and a rotate a word: for keys nobody sends to hurt you.
+const SPREAD: u64 = 0x517cc1b727220a95
+
+export function hashWord(word: u64, so_far: u64): u64 {
+  return wrapMul(rotateLeft(so_far, 5) ^ word, SPREAD)
+}
+
+export function hashInt<T>(value: T, so_far: u64): u64 {
+  return hashWord(u64.wrap(value), so_far)
+}
+
+export function hashFloat<T extends Number>(value: T, so_far: u64): u64 {
+  // 0 and -0 are equal, so they have to hash the same.
+  const same = value == 0 ? T(0) : value
+  return hashWord(u64(same.toBits()), so_far)
+}

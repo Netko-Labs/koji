@@ -1,0 +1,142 @@
+// What an array can do besides `push` and `pop`, which are the compiler's.
+
+extend<T> T[] {
+  isEmpty(): bool {
+    return this.length == 0
+  }
+
+  at(index: usize): view T | null {
+    return index < this.length ? this[index] : null
+  }
+
+  first(): view T | null {
+    return this.at(0)
+  }
+
+  last(): view T | null {
+    return this.length > 0 ? this[this.length - 1] : null
+  }
+
+  includes(item: T): bool {
+    return this.indexOf(item) != null
+  }
+
+  indexOf(item: T): usize | null {
+    for (const [i, x] of this.entries()) {
+      if (x == item) return i
+    }
+    return null
+  }
+
+  reverse() {
+    const last = this.length
+    for (const i of 0..last / 2) this.swap(i, last - 1 - i)
+  }
+
+  fill(item: T) {
+    for (mut x of this) x = item
+  }
+
+  resize(length: usize, item: T) {
+    if (length < this.length) {
+      this.truncate(length)
+      return
+    }
+    this.reserve(length - this.length)
+    while (this.length < length) this.push(item)
+  }
+
+  insert(index: usize, move item: T) {
+    if (index > this.length) panic('there is no such place to insert at')
+    this.push(move item)
+    let at = this.length - 1
+    while (at > index) {
+      this.swap(at, at - 1)
+      at -= 1
+    }
+  }
+
+  // Takes one out. What came after moves up.
+  remove(index: usize): T {
+    for (const at of index + 1..this.length) this.swap(at - 1, at)
+    return this.pop()!
+  }
+
+  concat(more: T[]): T[] {
+    let out = this.clone()
+    out.append(more)
+    return out
+  }
+
+  join(by: string = ','): string {
+    let out = ''
+    for (const [i, x] of this.entries()) {
+      if (i > 0) out.append(by)
+      out += `${x}`
+    }
+    return out
+  }
+
+  // Equal items stay in the order they were in.
+  sort() {
+    sortBy(mut this, (a, b) => __compare(a, b) <= 0)
+  }
+
+  sortWith<N extends Number>(order: (a: T, b: T) => N) {
+    sortBy(mut this, (a, b) => order(a, b) <= 0)
+  }
+
+  sortBy<K extends Ord>(key: (item: T) => K) {
+    sortBy(mut this, (a, b) => __compare(key(a), key(b)) <= 0)
+  }
+}
+
+const RUN = 12
+
+// Short runs by insertion, then merged two by two.
+function sortBy<T>(mut items: T[], fits: (a: T, b: T) => bool) {
+  const count = items.length
+  let start: usize = 0
+  while (start < count) {
+    const end = min(start + RUN, count)
+    for (const i of start + 1..end) {
+      let at = i
+      while (at > start && !fits(items[at - 1], items[at])) {
+        items.swap(at - 1, at)
+        at -= 1
+      }
+    }
+    start = end
+  }
+  let size: usize = RUN
+  let merged: T[] = []
+  while (size < count) {
+    merged.reserve(count)
+    let from: usize = 0
+    while (from < count) {
+      const middle = min(from + size, count)
+      const end = min(middle + size, count)
+      let [a, b] = [from, middle]
+      while (a < middle && b < end) {
+        if (fits(items[a], items[b])) {
+          merged.push(move items[a])
+          a += 1
+        } else {
+          merged.push(move items[b])
+          b += 1
+        }
+      }
+      for (const i of a..middle) merged.push(move items[i])
+      for (const i of b..end) merged.push(move items[i])
+      from = end
+    }
+    swapLists(mut items, mut merged)
+    merged.clear()
+    size *= 2
+  }
+}
+
+function swapLists<T>(mut a: T[], mut b: T[]) {
+  const held = replace(mut a, [])
+  a = replace(mut b, move held)
+}

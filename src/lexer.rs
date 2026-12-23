@@ -7,8 +7,6 @@ pub enum Tok {
     Float(String),
     Str(String),
     Template(Vec<Part>),
-    /// The body of a rust`...` template, passed through untouched.
-    Rust(String),
     Punct(&'static str),
     Eof,
 }
@@ -108,9 +106,6 @@ impl Lexer<'_> {
                     self.at += 1;
                 }
                 let word = &self.text[start..self.at];
-                if word == "rust" && self.peek(0) == b'`' {
-                    return self.rust();
-                }
                 Ok(Tok::Ident(word.to_string()))
             }
             _ => {
@@ -131,7 +126,7 @@ impl Lexer<'_> {
 
     fn number(&mut self) -> Tok {
         let start = self.at;
-        if self.peek(0) == b'0' && matches!(self.peek(1), b'x' | b'b') {
+        if self.peek(0) == b'0' && matches!(self.peek(1), b'x' | b'b' | b'o') {
             self.at += 2;
             while self.peek(0).is_ascii_hexdigit() || self.peek(0) == b'_' {
                 self.at += 1;
@@ -169,26 +164,9 @@ impl Lexer<'_> {
                 _ => self.at += 1,
             }
         }
-        let text = self.text[start..self.at].to_string();
+        let text = unescape(&self.text[start..self.at], self.line)?;
         self.at += 1;
         Ok(Tok::Str(text))
-    }
-
-    fn rust(&mut self) -> Res<Tok> {
-        let first = self.line;
-        self.at += 1;
-        let start = self.at;
-        while self.peek(0) != b'`' {
-            match self.peek(0) {
-                0 => return fail(first, "this rust`...` never closes"),
-                b'\n' => self.line += 1,
-                _ => {}
-            }
-            self.at += 1;
-        }
-        let text = self.text[start..self.at].to_string();
-        self.at += 1;
-        Ok(Tok::Rust(text))
     }
 
     fn template(&mut self) -> Res<Tok> {
@@ -200,8 +178,9 @@ impl Lexer<'_> {
             match self.peek(0) {
                 0 => return fail(first, "this template never closes"),
                 b'`' => break,
+                b'\\' => self.at += 2,
                 b'$' if self.peek(1) == b'{' => {
-                    parts.push(Part::Text(self.text[start..self.at].to_string()));
+                    parts.push(Part::Text(unescape(&self.text[start..self.at], self.line)?));
                     self.at += 2;
                     let (open, line) = (self.at, self.line);
                     let mut depth = 1;
@@ -226,8 +205,37 @@ impl Lexer<'_> {
                 }
             }
         }
-        parts.push(Part::Text(self.text[start..self.at].to_string()));
+        parts.push(Part::Text(unescape(&self.text[start..self.at], self.line)?));
         self.at += 1;
         Ok(Tok::Template(parts))
     }
+}
+
+fn unescape(text: &str, line: u32) -> Res<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        out.push(match chars.next() {
+            Some('n') => '\n',
+            Some('t') => '\t',
+            Some('r') => '\r',
+            Some('0') => '\0',
+            Some('u') => {
+                let hex: String = chars.by_ref().skip(1).take_while(|c| *c != '}').collect();
+                match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                    Some(c) => c,
+                    None => return fail(line, format!("`\\u{{{hex}}}` is not a character")),
+                }
+            }
+            Some(c @ ('\\' | '\'' | '"' | '`' | '$')) => c,
+            other => {
+                return fail(line, format!("`\\{}` means nothing", other.unwrap_or(' ')));
+            }
+        });
+    }
+    Ok(out)
 }

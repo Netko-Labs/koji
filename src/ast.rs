@@ -2,21 +2,28 @@ use crate::types::Ty;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
-    Import { names: Vec<String>, from: String },
-    Const { name: String, ty: Option<Ty>, value: Expr, export: bool },
+    /// Each name, and what this file calls it.
+    Import { names: Vec<(String, String)>, from: String, line: u32 },
+    Const { name: String, ty: Option<Ty>, value: Expr, export: bool, line: u32 },
     Function(Function),
     Struct(Struct),
     /// `type Kind = 'quad' | 'path'`, or variants that carry fields.
     Union { name: String, variants: Vec<Variant>, export: bool },
     Alias { name: String, ty: Ty, export: bool },
     Test { name: String, body: Vec<Stmt>, line: u32 },
-    Rust(String),
+    /// `extend<T> T[] { ... }`: methods for a type that has no class.
+    Extend { generics: Vec<Generic>, ty: Ty, methods: Vec<Function> },
+    /// A C function, called by its own name.
+    Extern(Function),
 }
+
+/// `T`, or `T extends Ord`.
+pub type Generic = (String, Option<String>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
     pub name: String,
-    pub generics: Vec<(String, Option<String>)>,
+    pub generics: Vec<Generic>,
     pub params: Vec<Param>,
     pub ret: Ty,
     pub throws: Option<Ty>,
@@ -52,9 +59,11 @@ pub struct Field {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Struct {
     pub name: String,
+    pub generics: Vec<Generic>,
     pub fields: Vec<Field>,
     pub methods: Vec<Function>,
     pub export: bool,
+    pub line: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,7 +147,6 @@ pub enum ExprKind {
     Move(Box<Expr>),
     Try(Box<Expr>),
     Unwrap(Box<Expr>),
-    Rust(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]

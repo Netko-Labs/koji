@@ -1,0 +1,31 @@
+// Runs the tests of a file, each in a process of its own: one that crashes
+// fails alone.
+
+extern function fork(): i32
+extern function waitpid(process: i32, mut status: i32, options: i32): i32
+extern function exit(code: i32)
+
+export class TestRun {
+  passed: u32 = 0
+  failed: u32 = 0
+
+  // True in the process that is to run it, which then calls `ends`.
+  starts(name: string): bool {
+    const process = fork()
+    if (process == 0) return true
+    let status = 1
+    if (process > 0) waitpid(process, mut status, 0)
+    if (status == 0) this.passed += 1 else this.failed += 1
+    console.log(`test ${name} ... ${status == 0 ? 'ok' : 'FAILED'}`)
+    return false
+  }
+
+  ends() {
+    exit(0)
+  }
+
+  finish() {
+    console.log(`\n${this.passed} passed; ${this.failed} failed`)
+    if (this.failed > 0) exit(1)
+  }
+}

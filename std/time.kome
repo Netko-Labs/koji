@@ -1,0 +1,28 @@
+// How long things take, and what time it is.
+
+type Moment = { seconds: i64 = 0, nanos: i64 = 0 }
+
+extern function clock_gettime(clock: i32, mut into: Moment): i32
+extern function nanosleep(wait: Moment, mut left: Moment): i32
+
+function read(clock: i32): f64 {
+  let moment = Moment({})
+  clock_gettime(clock, mut moment)
+  return f64(moment.seconds) * 1000 + f64(moment.nanos) / 1000000
+}
+
+// Milliseconds since some moment, for measuring.
+export function now(): f64 {
+  return read(1)
+}
+
+// Milliseconds since 1970.
+export function today(): f64 {
+  return read(0)
+}
+
+export function sleep(millis: f64) {
+  const seconds = floor(millis / 1000)
+  let left = Moment({})
+  nanosleep({ seconds: i64(seconds), nanos: i64((millis - seconds * 1000) * 1000000) }, mut left)
+}

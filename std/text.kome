@@ -1,0 +1,208 @@
+// Text is UTF-8, so a length is in bytes and `for (const c of text)` walks
+// characters.
+
+extern function memcmp(a: u8[], b: u8[], size: usize): i32
+
+const SPACE = 32
+
+export function sameText(a: string, b: string): bool {
+  return a.length == b.length && memcmp(a.bytes(), b.bytes(), a.length) == 0
+}
+
+export function compareText(a: string, b: string): i32 {
+  const order = memcmp(a.bytes(), b.bytes(), min(a.length, b.length))
+  return order != 0 ? order : compareNumbers(a.length, b.length)
+}
+
+export function hashText(text: string, so_far: u64): u64 {
+  const bytes = text.bytes()
+  let sum = hashWord(u64(bytes.length), so_far)
+  let at: usize = 0
+  while (at + 8 <= bytes.length) {
+    const b = bytes[at:at + 8]
+    const low = u64(b[0]) | u64(b[1]) << 8 | u64(b[2]) << 16 | u64(b[3]) << 24
+    const high = u64(b[4]) | u64(b[5]) << 8 | u64(b[6]) << 16 | u64(b[7]) << 24
+    sum = hashWord(low | high << 32, sum)
+    at += 8
+  }
+  let last: u64 = 0
+  for (const byte of bytes[at:]) last = last << 8 | u64(byte)
+  return hashWord(last, sum)
+}
+
+// Whether these bytes are UTF-8.
+export function isText(bytes: u8[]): bool {
+  let at: usize = 0
+  while (at < bytes.length) {
+    const first = bytes[at]
+    const more = match (first) {
+      0..0x80 => 0,
+      0xc2..0xe0 => 1,
+      0xe0..0xf0 => 2,
+      0xf0..0xf5 => 3,
+      _ => 4,
+    }
+    if (more == 4 || at + more >= bytes.length) return false
+    if (more >= 2) {
+      const second = bytes[at + 1]
+      const low = match (first) { 0xe0 => 0xa0, 0xf0 => 0x90, _ => 0x80 }
+      const high = match (first) { 0xed => 0x9f, 0xf4 => 0x8f, _ => 0xbf }
+      if (!(low <= second <= high)) return false
+    }
+    for (const i of 1..=more) {
+      if ((bytes[at + i] & 0xc0) != 0x80) return false
+    }
+    at += more + 1
+  }
+  return true
+}
+
+function isSpace(byte: u8): bool {
+  return byte == SPACE || 9 <= byte <= 13
+}
+
+extend string {
+  isEmpty(): bool {
+    return this.length == 0
+  }
+
+  startsWith(text: string): bool {
+    return this.length >= text.length && memcmp(this.bytes(), text.bytes(), text.length) == 0
+  }
+
+  endsWith(text: string): bool {
+    if (this.length < text.length) return false
+    return memcmp(this.bytes()[this.length - text.length:], text.bytes(), text.length) == 0
+  }
+
+  indexOf(text: string, from: usize = 0): usize | null {
+    if (text.length == 0) return from <= this.length ? from : null
+    const bytes = this.bytes()
+    const first = text.bytes()[0]
+    let at = from
+    while (at + text.length <= bytes.length) {
+      if (bytes[at] == first && memcmp(bytes[at:], text.bytes(), text.length) == 0) return at
+      at += 1
+    }
+    return null
+  }
+
+  includes(text: string): bool {
+    return this.indexOf(text) != null
+  }
+
+  trimStart(): view string {
+    let from: usize = 0
+    const bytes = this.bytes()
+    while (from < bytes.length && isSpace(bytes[from])) from += 1
+    return this[from:]
+  }
+
+  trimEnd(): view string {
+    let to = this.length
+    const bytes = this.bytes()
+    while (to > 0 && isSpace(bytes[to - 1])) to -= 1
+    return this[:to]
+  }
+
+  trim(): view string {
+    return this.trimStart().trimEnd()
+  }
+
+  split(by: string): string[] {
+    let parts: string[] = []
+    if (by.length == 0) {
+      for (const char of this) parts.push(char)
+      return parts
+    }
+    let from: usize = 0
+    while (const at = this.indexOf(by, from)) {
+      parts.push(this[from:at])
+      from = at + by.length
+    }
+    parts.push(this[from:])
+    return parts
+  }
+
+  lines(): string[] {
+    let parts = this.split('\n')
+    if (parts.length > 0 && parts[-1].length == 0) parts.pop()
+    for (mut line of parts) {
+      if (line.endsWith('\r')) line.truncate(line.length - 1)
+    }
+    return parts
+  }
+
+  replaceAll(what: string, by: string): string {
+    if (what.length == 0) return this.clone()
+    let out = ''
+    let from: usize = 0
+    while (const at = this.indexOf(what, from)) {
+      out.append(this[from:at])
+      out.append(by)
+      from = at + what.length
+    }
+    out.append(this[from:])
+    return out
+  }
+
+  replace(what: string, by: string): string {
+    const at = this.indexOf(what)
+    if (at == null) return this.clone()
+    return `${this[:at]}${by}${this[at + what.length:]}`
+  }
+
+  repeat(times: usize): string {
+    let out = ''
+    out.reserve(this.length * times)
+    for (const _ of 0..times) out.append(this)
+    return out
+  }
+
+  padStart(length: usize, by: string = ' '): string {
+    let out = ''
+    const count = this.count()
+    if (by.length > 0) {
+      for (const char of by.repeat(length)) {
+        if (count + out.count() >= length) break
+        out.append(char)
+      }
+    }
+    out.append(this)
+    return out
+  }
+
+  padEnd(length: usize, by: string = ' '): string {
+    let out = this.clone()
+    if (by.length == 0) return out
+    for (const char of by.repeat(length)) {
+      if (out.count() >= length) break
+      out.append(char)
+    }
+    return out
+  }
+
+  // How many characters, where `length` is how many bytes.
+  count(): usize {
+    let n: usize = 0
+    for (const byte of this.bytes()) n += usize((byte & 0xc0) != 0x80)
+    return n
+  }
+
+  // A to Z only.
+  toUpperCase(): string {
+    let out = this.clone()
+    for (mut byte of __bytes(out)) {
+      if (97 <= byte <= 122) byte -= 32
+    }
+    return out
+  }
+
+  toLowerCase(): string {
+    let out = this.clone()
+    for (mut byte of __bytes(out)) {
+      if (65 <= byte <= 90) byte += 32
+    }
+    return out
+  }
+}

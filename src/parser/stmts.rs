@@ -115,7 +115,7 @@ impl Parser {
         };
         let settable = matches!(
             target.kind,
-            ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..) | ExprKind::Rust(_)
+            ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..)
         );
         if !settable {
             return fail(target.line, "only a variable, a field or an element can be assigned");

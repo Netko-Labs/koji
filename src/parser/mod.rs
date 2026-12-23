@@ -101,7 +101,7 @@ impl Parser {
             Tok::Ident(w) | Tok::Int(w) | Tok::Float(w) => format!("`{w}`"),
             Tok::Str(s) => format!("'{s}'"),
             Tok::Punct(p) => format!("`{p}`"),
-            Tok::Template(_) | Tok::Rust(_) => "a template".into(),
+            Tok::Template(_) => "a template".into(),
             Tok::Eof => "the end of the file".into(),
         }
     }
@@ -109,19 +109,31 @@ impl Parser {
     /// Items between brackets, separated by commas, a trailing one allowed.
     fn list<T>(&mut self, close: &str, mut item: impl FnMut(&mut Self) -> Res<T>) -> Res<Vec<T>> {
         let mut items = Vec::new();
-        while !self.eat(close) {
+        while !self.close(close) {
             items.push(item(self)?);
             if !self.eat(",") {
-                self.need(close)?;
+                if !self.close(close) {
+                    self.need(close)?;
+                }
                 break;
             }
         }
         Ok(items)
     }
 
-    /// A statement ends at `;`, a new line or the end of its block.
+    /// `Map<string, Box<T>>` closes twice with one `>>`.
+    fn close(&mut self, close: &str) -> bool {
+        if close == ">" && self.is(">>") {
+            self.tokens[self.at].tok = Tok::Punct(">");
+            return true;
+        }
+        self.eat(close)
+    }
+
+    /// A statement ends at `;`, a new line, an `else` or the end of its block.
     fn end_of_statement(&mut self) -> Res<()> {
-        if self.eat(";") || self.after_newline() || self.is("}") || self.tok() == &Tok::Eof {
+        let ends = self.is("}") || self.is_word("else") || self.tok() == &Tok::Eof;
+        if self.eat(";") || self.after_newline() || ends {
             return Ok(());
         }
         fail(self.line(), format!("expected the statement to end, found {}", self.found()))

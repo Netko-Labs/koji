@@ -1,0 +1,161 @@
+//! The files of a program: the one asked for, what it imports, and the part of
+//! the standard library every file sees.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use crate::ast::Item;
+use crate::diag::{Diag, Res, fail, fail_with};
+use crate::parser::parse;
+
+/// Seen by every file without an import.
+const PRELUDE: &[(&str, &str)] = &[
+    ("std/show", include_str!("../std/show.kome")),
+    ("std/number", include_str!("../std/number.kome")),
+    ("std/float", include_str!("../std/float.kome")),
+    ("std/text", include_str!("../std/text.kome")),
+    ("std/array", include_str!("../std/array.kome")),
+    ("std/map", include_str!("../std/map.kome")),
+];
+
+const IMPORTED: &[(&str, &str)] = &[
+    ("std/fs", include_str!("../std/fs.kome")),
+    ("std/time", include_str!("../std/time.kome")),
+    ("std/test", include_str!("../std/test.kome")),
+];
+
+/// What runs the tests of a file, and always the last of `IMPORTED`.
+pub const TESTS: &str = "std/test";
+
+pub struct Module {
+    pub path: String,
+    pub source: String,
+    pub items: Vec<Item>,
+    /// What a name means in this file: the key of an item, here or elsewhere.
+    pub names: HashMap<String, String>,
+    exports: HashMap<String, String>,
+}
+
+pub struct Program {
+    pub modules: Vec<Module>,
+    /// The file asked for.
+    pub main: usize,
+    prelude: HashMap<String, String>,
+}
+
+impl Program {
+    pub fn load(path: &Path, tests: bool) -> Result<Program, String> {
+        let mut program = Program { modules: Vec::new(), main: 0, prelude: HashMap::new() };
+        for (name, source) in PRELUDE {
+            let at = program.add(name, source)?;
+            program.prelude.extend(program.modules[at].exports.clone());
+        }
+        program.main = program.file(path)?;
+        if tests && program.module(TESTS).is_none() {
+            let (name, source) = IMPORTED[IMPORTED.len() - 1];
+            program.add(name, source)?;
+        }
+        Ok(program)
+    }
+
+    pub fn lookup(&self, module: usize, name: &str) -> Option<&String> {
+        self.modules[module].names.get(name).or_else(|| self.prelude.get(name))
+    }
+
+    /// Something of the standard library, whatever a file calls its own.
+    pub fn std(&self, name: &str) -> &str {
+        &self.prelude[name]
+    }
+
+    /// The module of an importable part of the library, if somebody imported it.
+    pub fn module(&self, path: &str) -> Option<usize> {
+        self.modules.iter().position(|m| m.path == path)
+    }
+
+    pub fn render(&self, diag: &Diag) -> String {
+        let module = &self.modules[diag.module.unwrap_or(self.main)];
+        diag.render(&module.path, &module.source)
+    }
+
+    fn file(&mut self, path: &Path) -> Result<usize, String> {
+        let shown = path.display().to_string();
+        if let Some(at) = self.modules.iter().position(|m| m.path == shown) {
+            return Ok(at);
+        }
+        let source = std::fs::read_to_string(path).map_err(|e| format!("{shown}: {e}"))?;
+        self.add(&shown, &source)
+    }
+
+    /// Its imports are loaded after it is in the list, so two files may import
+    /// each other.
+    fn add(&mut self, path: &str, source: &str) -> Result<usize, String> {
+        let at = self.modules.len();
+        let items = parse(source).map_err(|d| d.render(path, source))?;
+        let mut names = HashMap::new();
+        let mut exports = HashMap::new();
+        for item in &items {
+            if let Some((name, export)) = named(item) {
+                let key = format!("{name}@{at}");
+                if export {
+                    exports.insert(name.to_string(), key.clone());
+                }
+                names.insert(name.to_string(), key);
+            }
+        }
+        let (path, source) = (path.to_string(), source.to_string());
+        self.modules.push(Module { path, source, items, names, exports });
+        for item in self.modules[at].items.clone() {
+            if let Item::Import { names, from, line } = item {
+                let from = self.import(at, &from, line)?;
+                for (name, local) in names {
+                    let found = self.modules[from].exports.get(&name).cloned();
+                    let key = found.ok_or_else(|| self.render(&self.missing(at, from, &name, line)))?;
+                    self.modules[at].names.insert(local, key);
+                }
+            }
+        }
+        Ok(at)
+    }
+
+    fn import(&mut self, at: usize, from: &str, line: u32) -> Result<usize, String> {
+        if let Some((name, source)) = IMPORTED.iter().find(|(name, _)| *name == from) {
+            let known = self.modules.iter().position(|m| m.path == *name);
+            return known.map_or_else(|| self.add(name, source), Ok);
+        }
+        let asked: Res<PathBuf> = if from.starts_with('.') {
+            let file = Path::new(&self.modules[at].path).with_file_name("").join(from);
+            Ok(if from.ends_with(".kome") { file } else { file.with_added_extension("kome") })
+        } else {
+            let std = IMPORTED.iter().map(|(name, _)| *name).collect::<Vec<_>>().join("', '");
+            fail_with(
+                line,
+                format!("there is no '{from}'"),
+                format!("import a file as './{from}', or one of '{std}'"),
+            )
+        };
+        let file = asked.map_err(|d| self.render(&d.within(at)))?;
+        let file: PathBuf = file.components().filter(|c| c.as_os_str() != ".").collect();
+        self.file(&file)
+    }
+
+    fn missing(&self, at: usize, from: usize, name: &str, line: u32) -> Diag {
+        let module = &self.modules[from];
+        let message = format!("{} has no `{name}` to import", module.path);
+        let diag = match module.names.contains_key(name) {
+            true => fail_with::<()>(line, message, format!("write `export` before `{name}` there")),
+            false => fail(line, message),
+        };
+        diag.unwrap_err().within(at)
+    }
+}
+
+fn named(item: &Item) -> Option<(&str, bool)> {
+    match item {
+        Item::Const { name, export, .. }
+        | Item::Union { name, export, .. }
+        | Item::Alias { name, export, .. } => Some((name, *export)),
+        Item::Function(f) | Item::Extern(f) => Some((&f.name, f.export)),
+        Item::Struct(s) => Some((&s.name, s.export)),
+        Item::Import { .. } | Item::Test { .. } | Item::Extend { .. } => None,
+    }
+}

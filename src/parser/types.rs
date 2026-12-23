@@ -30,13 +30,11 @@ impl Parser {
             let size = self.size()?;
             self.need("]")?;
             ty = match (soa, ty, size) {
-                (true, Ty::Named(name, _), size) => return Ok(Ty::Soa(name, size)),
+                (true, row @ Ty::Named(..), size) => return Ok(Ty::Soa(row.boxed(), size)),
                 (true, other, _) => {
                     return fail(line, format!("`soa` needs a type with fields, not {}", other.show()));
                 }
                 (_, ty, None) => Ty::Array(Box::new(ty)),
-                (_, Ty::Num(name), Some(size)) => Ty::Lanes(name, size),
-                (_, Ty::Bool, Some(size)) => Ty::Mask(size),
                 (_, ty, Some(size)) => Ty::Fixed(Box::new(ty), size),
             };
         }
@@ -61,18 +59,32 @@ impl Parser {
         })
     }
 
+    /// `(x: u32) => u32` or `() => u32`, rather than a type in parentheses.
+    fn is_function_type(&self) -> bool {
+        matches!(
+            (self.tok_at(1), self.tok_at(2)),
+            (Tok::Punct(")"), _) | (Tok::Ident(_), Tok::Punct(":"))
+        )
+    }
+
     pub(super) fn ty_atom(&mut self) -> Res<Ty> {
         if self.eat("[") {
             return Ok(Ty::Tuple(self.list("]", Self::ty)?));
+        }
+        if self.is("(") && self.is_function_type() {
+            self.bump();
+            let params = self.list(")", |p| {
+                p.name()?;
+                p.need(":")?;
+                p.ty()
+            })?;
+            self.need("=>")?;
+            return Ok(Ty::Fn(params, self.ty()?.boxed()));
         }
         if self.eat("(") {
             let ty = self.ty()?;
             self.need(")")?;
             return Ok(ty);
-        }
-        if let Tok::Rust(code) = self.tok().clone() {
-            self.bump();
-            return Ok(Ty::Named(code, Vec::new()));
         }
         let name = self.name()?;
         if let Some(number) = Ty::number(&name) {
@@ -84,8 +96,6 @@ impl Parser {
             ("string" | "str", _) => Ty::Str,
             ("void", _) => Ty::Unit,
             ("Array", [of]) => Ty::Array(Box::new(of.clone())),
-            ("Map", [k, v]) => Ty::Map(Box::new(k.clone()), Box::new(v.clone())),
-            ("Set", [of]) => Ty::Set(Box::new(of.clone())),
             _ => Ty::Named(name, args),
         })
     }

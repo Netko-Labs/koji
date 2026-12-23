@@ -1,0 +1,53 @@
+// What `console.log` and templates stand on.
+
+extern function write(file: i32, from: u8[], size: usize): isize
+
+function writeAll(file: i32, text: string) {
+  const bytes = text.bytes()
+  let from: usize = 0
+  while (from < bytes.length) {
+    const written = write(file, bytes[from:], bytes.length - from)
+    if (written <= 0) return
+    from += usize(written)
+  }
+}
+
+export function printText(text: string) {
+  writeAll(1, text)
+}
+
+export function printError(text: string) {
+  writeAll(2, text)
+}
+
+// What `main` could not do.
+export function printFailure<E extends Show>(why: E) {
+  console.error(`error: ${why}`)
+}
+
+export function showBool(value: bool, mut out: string) {
+  out.append(value ? 'true' : 'false')
+}
+
+// Text inside something else, in quotes. On its own it needs none.
+export function showText(text: string, mut out: string) {
+  out.append("'")
+  let from: usize = 0
+  for (const [i, byte] of text.bytes().entries()) {
+    const escaped = match (byte) {
+      39 => "\\'",
+      92 => '\\\\',
+      10 => '\\n',
+      9 => '\\t',
+      13 => '\\r',
+      _ => '',
+    }
+    if (escaped.length > 0) {
+      out.append(text[from:i])
+      out.append(escaped)
+      from = i + 1
+    }
+  }
+  out.append(text[from:])
+  out.append("'")
+}
