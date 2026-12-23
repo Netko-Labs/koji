@@ -58,3 +58,7 @@ An experiment, x86-64 Linux the only place it has run.
 - The library is small: text, numbers, arrays, maps, sets, files, time.
 - `extern function` is trusted: what C does with a pointer is not checked.
 - The compiler is Rust. Writing it in Koji is the test Koji has not taken.
+
+## License
+
+[MIT](LICENSE).
