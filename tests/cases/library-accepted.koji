@@ -324,3 +324,33 @@ test 'it' {
   assert value('\\udf5a') == '\u{fffd}'
   assert readEvent('{"value":"\\ud83c","nodeId":"7"}').node == 7
 }
+// === one null to check for, however many may be
+type Q = { name: string | null = null, n: u32 | null = null, all: string[] = [] }
+type P = { q: Q | null = null, mode: string | null = null }
+class C {
+  p: P | null = null
+  mode(): string { return this.p?.mode ?? 'none' }
+  loud(m: string): string {
+    const r = this.p?.mode
+    let t = m.clone()
+    if (m == 'x' && r != null) t.append(r)
+    return t
+  }
+  deep(): string {
+    if (const name = this.p?.q?.name) return `<${name}>`
+    return '-'
+  }
+  n(): u32 { return this.p?.q?.n ?? 7 }
+}
+test 'it' {
+  let c = new C()
+  assert c.mode() == 'none' && c.loud('x') == 'x' && c.deep() == '-' && c.n() == 7
+  c.p = P({})
+  assert c.mode() == 'none' && c.loud('x') == 'x' && c.deep() == '-' && c.n() == 7
+  c.p = P({ mode: 'on', q: Q({}) })
+  assert c.mode() == 'on' && c.loud('x') == 'xon' && c.deep() == '-' && c.n() == 7
+  c.p = P({ q: Q({ name: 'mirin', n: 3 }) })
+  assert c.deep() == '<mirin>' && c.n() == 3
+  const all = c.p?.q?.all ?? []
+  assert all.length == 0
+}

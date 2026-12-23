@@ -12,6 +12,7 @@ mod derive;
 mod effects;
 mod exports;
 mod exprs;
+mod fails;
 mod finish;
 mod index;
 mod inputs;
