@@ -46,9 +46,16 @@ pub enum Stmt {
     Expr(Expr),
     If(Expr, Block, Block),
     /// `step` runs before each next round, `Continue` included.
-    Loop { label: Label, body: Block, step: Block },
+    Loop {
+        label: Label,
+        body: Block,
+        step: Block,
+    },
     /// Runs once; `Break` leaves it early.
-    Scope { label: Label, body: Block },
+    Scope {
+        label: Label,
+        body: Block,
+    },
     Break(Label),
     Continue(Label),
     Return(Option<Expr>),
@@ -157,12 +164,28 @@ impl Expr {
         match &mut self.kind {
             Int(_) | Float(_) | Bool(_) | Str(_) | Unit | Local(_) | Global(_) | Zero => vec![],
             Closure(_) => vec![],
-            Deref(a) | Field(a, _) | Payload(a, ..) | Temp(a) | Copy(a) | Move(a) | Clone(a)
-            | Borrow(a) | BorrowMut(a) | Receiver(a) | Repeat(a) | Unary(_, a) | Convert(a)
-            | Tag(a) | Block(_, a) => vec![a],
+            Deref(a)
+            | Field(a, _)
+            | Payload(a, ..)
+            | Temp(a)
+            | Copy(a)
+            | Move(a)
+            | Clone(a)
+            | Borrow(a)
+            | BorrowMut(a)
+            | Receiver(a)
+            | Repeat(a)
+            | Unary(_, a)
+            | Convert(a)
+            | Tag(a)
+            | Block(_, a) => vec![a],
             Index(a, b, _) | Binary(_, a, b) => vec![a, b],
             If(a, b, c) => vec![a, b, c],
-            Struct(all) | Variant(_, all) | List(all) | Call(_, all) | Derived(_, _, all)
+            Struct(all)
+            | Variant(_, all)
+            | List(all)
+            | Call(_, all)
+            | Derived(_, _, all)
             | Op(_, all) => all.iter_mut().collect(),
             CallClosure(f, all) => {
                 let mut parts = vec![&mut **f];

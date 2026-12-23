@@ -92,7 +92,9 @@ impl Gen<'_> {
                 let x = self.let_(format!("icmp ne {ty} {a}, {least}"));
                 let y = self.let_(format!("icmp ne {ty} {b}, -1"));
                 let fits = self.let_(format!("or i1 {x}, {y}"));
-                self.or_trap(&fits, |g| g.trap(&format!("the quotient does not fit in {name}"), line));
+                self.or_trap(&fits, |g| {
+                    g.trap(&format!("the quotient does not fit in {name}"), line)
+                });
             }
         } else if known == Some(-1) {
             return if op == "/" { self.fitting("-", "0", a, of, line) } else { "0".into() };
@@ -116,7 +118,9 @@ impl Gen<'_> {
         } else {
             if !b.parse::<u32>().is_ok_and(|b| b < width) {
                 let fits = self.let_(format!("icmp ult {ty} {b}, {width}"));
-                self.or_trap(&fits, |g| g.trap(&format!("{name} has only {width} bits to shift by"), line));
+                self.or_trap(&fits, |g| {
+                    g.trap(&format!("{name} has only {width} bits to shift by"), line)
+                });
             }
             b.to_string()
         };
@@ -193,7 +197,15 @@ impl Gen<'_> {
         }
     }
 
-    pub fn resize(&mut self, value: &str, was: u32, is: u32, extend: &str, a: &str, b: &str) -> String {
+    pub fn resize(
+        &mut self,
+        value: &str,
+        was: u32,
+        is: u32,
+        extend: &str,
+        a: &str,
+        b: &str,
+    ) -> String {
         match was.cmp(&is) {
             std::cmp::Ordering::Less => self.let_(format!("{extend} {a} {value} to {b}")),
             std::cmp::Ordering::Greater => self.let_(format!("trunc {a} {value} to {b}")),
@@ -218,7 +230,9 @@ fn compare(op: &str, of: &Ty) -> Option<String> {
 
 /// How an intrinsic's name spells a type: `f32`, `v8i32`.
 pub(crate) fn suffix(ty: &Ty) -> String {
-    let number = |name: &str| if name.starts_with('f') { name.to_string() } else { format!("i{}", bits(name)) };
+    let number = |name: &str| {
+        if name.starts_with('f') { name.to_string() } else { format!("i{}", bits(name)) }
+    };
     match ty {
         Ty::Num(name) => number(name),
         Ty::Lanes(name, n) => format!("v{}{}", n.get(), number(name)),

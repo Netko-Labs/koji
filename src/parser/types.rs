@@ -6,7 +6,9 @@ use crate::types::{Size, Ty};
 impl Parser {
     pub(super) fn ty(&mut self) -> Res<Ty> {
         let first = self.ty_postfix()?;
-        if self.is("|") && matches!(self.tok_at(1), Tok::Ident(w) if w == "null" || w == "undefined") {
+        if self.is("|")
+            && matches!(self.tok_at(1), Tok::Ident(w) if w == "null" || w == "undefined")
+        {
             self.bump();
             self.bump();
             return Ok(Ty::Option(Box::new(first)));
@@ -32,7 +34,10 @@ impl Parser {
             ty = match (soa, ty, size) {
                 (true, row @ Ty::Named(..), size) => return Ok(Ty::Soa(row.boxed(), size)),
                 (true, other, _) => {
-                    return fail(line, format!("`soa` needs a type with fields, not {}", other.show()));
+                    return fail(
+                        line,
+                        format!("`soa` needs a type with fields, not {}", other.show()),
+                    );
                 }
                 (_, ty, None) => Ty::Array(Box::new(ty)),
                 (_, ty, Some(size)) => Ty::Fixed(Box::new(ty), size),

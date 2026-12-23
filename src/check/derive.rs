@@ -77,7 +77,8 @@ impl Checker<'_> {
                 });
             }
         }
-        let list = matches!(ty, Ty::Array(_) | Ty::Fixed(..) | Ty::Lanes(..) | Ty::Mask(_) | Ty::Soa(..));
+        let list =
+            matches!(ty, Ty::Array(_) | Ty::Fixed(..) | Ty::Lanes(..) | Ty::Mask(_) | Ty::Soa(..));
         if list {
             return Ok(match what {
                 "show" => {
@@ -111,7 +112,9 @@ impl Checker<'_> {
                 let mut body = String::new();
                 let (open, close, named) = match ty {
                     Ty::Tuple(_) => ("[".to_string(), "]", false),
-                    Ty::Named(key, _) if !self.structs[key].ast.methods.is_empty() || self.is_class(key) => {
+                    Ty::Named(key, _)
+                        if !self.structs[key].ast.methods.is_empty() || self.is_class(key) =>
+                    {
                         (format!("{} {{ ", ty.show()), " }", true)
                     }
                     _ => ("{ ".to_string(), " }", true),

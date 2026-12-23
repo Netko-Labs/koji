@@ -26,7 +26,15 @@ impl Parser {
                 self.end_of_statement()?;
                 let (generics, throws, body) = (Vec::new(), None, Vec::new());
                 Ok(Item::Extern(Function {
-                    name, generics, params, ret, throws, body, export, is_static: false, line,
+                    name,
+                    generics,
+                    params,
+                    ret,
+                    throws,
+                    body,
+                    export,
+                    is_static: false,
+                    line,
                 }))
             }
             "const" => {
@@ -75,7 +83,14 @@ impl Parser {
         if self.eat("{") {
             let fields = self.list("}", Self::field)?;
             self.end_of_statement()?;
-            return Ok(Item::Struct(Struct { name, generics, fields, methods: Vec::new(), export, line }));
+            return Ok(Item::Struct(Struct {
+                name,
+                generics,
+                fields,
+                methods: Vec::new(),
+                export,
+                line,
+            }));
         }
         let leading_bar = self.eat("|");
         let has_fields = matches!((self.tok(), self.tok_at(1)), (Tok::Ident(_), Tok::Punct("{")));
@@ -149,7 +164,13 @@ impl Parser {
         })
     }
 
-    fn function(&mut self, name: String, export: bool, is_static: bool, line: u32) -> Res<Function> {
+    fn function(
+        &mut self,
+        name: String,
+        export: bool,
+        is_static: bool,
+        line: u32,
+    ) -> Res<Function> {
         let generics = self.generics()?;
         self.need("(")?;
         let params = self.list(")", Self::param)?;

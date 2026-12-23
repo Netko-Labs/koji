@@ -53,9 +53,13 @@ impl Checker<'_> {
         let (body, ()) = self.block(|s| {
             for arm in arms {
                 if all {
-                    return fail(arm.patterns.first().and_then(line_of).unwrap_or(line), "no value gets to this arm");
+                    return fail(
+                        arm.patterns.first().and_then(line_of).unwrap_or(line),
+                        "no value gets to this arm",
+                    );
                 }
-                let mut fits = arm.patterns.iter().map(|p| s.fit(p, &of, line)).collect::<Res<Vec<_>>>()?;
+                let mut fits =
+                    arm.patterns.iter().map(|p| s.fit(p, &of, line)).collect::<Res<Vec<_>>>()?;
                 if arm.guard.is_none() {
                     for fit in &fits {
                         match fit.covers {
@@ -67,7 +71,8 @@ impl Checker<'_> {
                         }
                     }
                 }
-                let names = if fits.len() == 1 { std::mem::take(&mut fits[0].names) } else { Vec::new() };
+                let names =
+                    if fits.len() == 1 { std::mem::take(&mut fits[0].names) } else { Vec::new() };
                 if fits.iter().any(|fit| !fit.names.is_empty()) {
                     return fail(line, "patterns joined by `|` cannot name what they find");
                 }
@@ -79,7 +84,8 @@ impl Checker<'_> {
                     }
                     if let Some(guard) = &arm.guard {
                         let guard = s.test(guard)?;
-                        let (run, ()) = s.block(|s| s.arm(arm, &ty, used.then_some(result), label, line))?;
+                        let (run, ()) =
+                            s.block(|s| s.arm(arm, &ty, used.then_some(result), label, line))?;
                         s.emit(Stmt::If(guard, run, Vec::new()));
                         return Ok(());
                     }
@@ -109,7 +115,14 @@ impl Checker<'_> {
         Ok(self.moved(result))
     }
 
-    fn arm(&mut self, arm: &Arm, ty: &Ty, result: Option<usize>, label: usize, line: u32) -> Res<()> {
+    fn arm(
+        &mut self,
+        arm: &Arm,
+        ty: &Ty,
+        result: Option<usize>,
+        label: usize,
+        line: u32,
+    ) -> Res<()> {
         match (&arm.body, result) {
             (ArrowBody::Block(body), result) => {
                 self.stmts(body)?;
@@ -117,7 +130,11 @@ impl Checker<'_> {
                     return Ok(());
                 }
                 if result.is_some() {
-                    return fail_with(line, "this arm gives no value", "write `=> value`, without braces");
+                    return fail_with(
+                        line,
+                        "this arm gives no value",
+                        "write `=> value`, without braces",
+                    );
                 }
             }
             (ArrowBody::Expr(value), Some(result)) => {

@@ -12,7 +12,9 @@ impl Gen<'_> {
         match &e.kind {
             Kind::Local(id) => self.slot(*id),
             // A borrowed list is its header, wherever that is kept.
-            Kind::Deref(of) if matches!(&of.ty, Ty::View(inner) if Self::is_list(inner)) => self.held(of),
+            Kind::Deref(of) if matches!(&of.ty, Ty::View(inner) if Self::is_list(inner)) => {
+                self.held(of)
+            }
             Kind::Deref(of) => self.imm(of),
             Kind::Field(of, at) => {
                 let from = self.place(of);
@@ -174,7 +176,9 @@ impl Gen<'_> {
     pub fn zero(&mut self, at: &str, ty: &Ty) {
         let (size, align) = self.layout(ty);
         if size > 0 {
-            self.line(format!("call void @llvm.memset.p0.i64(ptr align {align} {at}, i8 0, i64 {size}, i1 false)"));
+            self.line(format!(
+                "call void @llvm.memset.p0.i64(ptr align {align} {at}, i8 0, i64 {size}, i1 false)"
+            ));
         }
     }
 

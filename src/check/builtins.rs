@@ -5,23 +5,31 @@ use super::{Checker, Shape};
 use crate::ast::{self, Arg};
 use crate::diag::{Res, fail, fail_with};
 use crate::hir::{Callee, Expr, Kind, Stmt};
-use crate::types::{Ty, bits, is_float, is_signed};
+use crate::types::{Ty, is_float};
 
 const FLOAT_MATH: &[&str] = &[
-    "sqrt", "floor", "ceil", "round", "trunc", "sin", "cos", "tan", "asin", "acos", "atan", "exp", "log",
-    "log2", "log10",
+    "sqrt", "floor", "ceil", "round", "trunc", "sin", "cos", "tan", "asin", "acos", "atan", "exp",
+    "log", "log2", "log10",
 ];
 const BITS: &[(&str, &str)] =
     &[("countOnes", "ctpop"), ("trailingZeros", "cttz"), ("leadingZeros", "ctlz")];
 const WRAPS: &[(&str, &str)] = &[("wrapAdd", "raw+"), ("wrapSub", "raw-"), ("wrapMul", "raw*")];
 
 impl Checker<'_> {
-    pub fn builtin(&mut self, name: &str, args: &[Arg], want: Option<&Ty>, line: u32) -> Res<Option<Expr>> {
+    pub fn builtin(
+        &mut self,
+        name: &str,
+        args: &[Arg],
+        want: Option<&Ty>,
+        line: u32,
+    ) -> Res<Option<Expr>> {
         let values: Vec<&ast::Expr> = args.iter().map(|arg| &arg.value).collect();
         if name.starts_with("__") {
             return self.internal(name, &values, line).map(Some);
         }
-        let find = |list: &[(&str, &'static str)]| list.iter().find(|(n, _)| *n == name).map(|(_, op)| *op);
+        let find = |list: &[(&str, &'static str)]| {
+            list.iter().find(|(n, _)| *n == name).map(|(_, op)| *op)
+        };
         if let (Some(op), [a, b]) = (find(WRAPS), values.as_slice()) {
             let (a, b, ty) = self.pair(a, b, want, line)?;
             return Ok(Some(Expr::new(Kind::Binary(op, a.boxed(), b.boxed()), ty, line)));
@@ -52,7 +60,10 @@ impl Checker<'_> {
         }
         Ok(Some(match (name, values.as_slice()) {
             ("min", [a, b]) | ("max", [a, b]) | ("atan2", [a, b]) | ("copysign", [a, b]) => {
-                let op = ["min", "max", "atan2", "copysign"].into_iter().find(|op| *op == name).unwrap_or("min");
+                let op = ["min", "max", "atan2", "copysign"]
+                    .into_iter()
+                    .find(|op| *op == name)
+                    .unwrap_or("min");
                 let (a, b, ty) = self.pair(a, b, want, line)?;
                 Expr::new(Kind::Op(op, vec![a, b]), ty, line)
             }
@@ -86,7 +97,10 @@ impl Checker<'_> {
                 let x = self.expr(x, want)?;
                 let ty = self.find(&x.ty);
                 if !self.is_number(&ty) && !matches!(ty, Ty::Lanes(..)) {
-                    return fail(line, format!("{} has no size to measure", self.settled(&ty).show()));
+                    return fail(
+                        line,
+                        format!("{} has no size to measure", self.settled(&ty).show()),
+                    );
                 }
                 let x = self.own(x);
                 Expr::new(Kind::Op("abs", vec![x]), ty, line)
@@ -105,7 +119,11 @@ impl Checker<'_> {
             // `replace(mut slot, with)`: what was there, and something else in its place.
             ("replace", [slot, with]) => {
                 let ast::ExprKind::Mut(slot) = &slot.kind else {
-                    return fail_with(line, "this function changes what it is given", "write `mut` before it");
+                    return fail_with(
+                        line,
+                        "this function changes what it is given",
+                        "write `mut` before it",
+                    );
                 };
                 let place = self.expr(slot, None)?;
                 self.check_mutable(&place)?;
@@ -119,16 +137,26 @@ impl Checker<'_> {
     }
 
     /// Two numbers, or lanes of them, of one type.
-    fn pair(&mut self, a: &ast::Expr, b: &ast::Expr, want: Option<&Ty>, line: u32) -> Res<(Expr, Expr, Ty)> {
+    fn pair(
+        &mut self,
+        a: &ast::Expr,
+        b: &ast::Expr,
+        want: Option<&Ty>,
+        line: u32,
+    ) -> Res<(Expr, Expr, Ty)> {
         let a = self.expr(a, want)?;
-        let hint = if matches!(self.find(&a.ty), Ty::Var(_)) { want.cloned() } else { Some(a.ty.clone()) };
+        let hint =
+            if matches!(self.find(&a.ty), Ty::Var(_)) { want.cloned() } else { Some(a.ty.clone()) };
         let b = self.expr(b, hint.as_ref())?;
         let Some(ty) = self.join(&a.ty, &b.ty) else {
             return self.mismatch(&b.ty, &a.ty, line);
         };
         if !self.is_number(&ty) && !matches!(ty, Ty::Lanes(..)) {
             self.known(&ty, line)?;
-            return fail(line, format!("this takes numbers, and it is given {}", self.settled(&ty).show()));
+            return fail(
+                line,
+                format!("this takes numbers, and it is given {}", self.settled(&ty).show()),
+            );
         }
         Ok((self.coerce(a, &ty)?, self.coerce(b, &ty)?, ty))
     }
@@ -144,94 +172,6 @@ impl Checker<'_> {
         }
         let callee = Callee::Decl(self.program.std("powInt").into(), vec![ty.clone()]);
         Ok(Expr::new(Kind::Call(callee, vec![a, b]), ty, line))
-    }
-
-    pub fn convert(&mut self, to: &'static str, value: &ast::Expr, line: u32) -> Res<Expr> {
-        let ty = Ty::Num(to);
-        let got = self.expr(value, None)?;
-        let from = self.find(&got.ty);
-        let got = self.own(got);
-        let ty = match &from {
-            from if *from == ty => return Ok(got),
-            Ty::Var(_) if self.unify(&from, &ty) => return Ok(got),
-            Ty::Lanes(_, n) | Ty::Mask(n) => Ty::Lanes(to, n.clone()),
-            Ty::Num(_) | Ty::Var(_) | Ty::Bool | Ty::Lane(_) => ty,
-            Ty::Str => {
-                return fail_with(line, "text is not a number until it is read", "write `text.parse() ?? 0`");
-            }
-            Ty::Named(..) => match self.shape(&from, line)? {
-                Some(Shape::Enum(_)) if self.is_copy(&from) => {
-                    let place = self.place(got);
-                    let tag = Expr::new(Kind::Tag(place.boxed()), Ty::Num("u8"), line);
-                    return Ok(Expr::new(Kind::Convert(tag.boxed()), ty, line));
-                }
-                _ => return self.mismatch(&from, &ty, line),
-            },
-            _ => return self.mismatch(&from, &ty, line),
-        };
-        Ok(Expr::new(Kind::Convert(got.boxed()), ty, line))
-    }
-
-    pub fn from_bits(&mut self, to: &'static str, args: &[Arg], line: u32) -> Res<Expr> {
-        let ([arg], true) = (args, is_float(to)) else {
-            return fail(line, format!("`{to}.fromBits` is for f32 and f64, and takes one number"));
-        };
-        let from = Ty::Num(if bits(to) == 32 { "u32" } else { "u64" });
-        let value = self.wrapped(from, &arg.value, line)?;
-        Ok(Expr::new(Kind::Op("bits", vec![value]), Ty::Num(to), line))
-    }
-
-    /// `u8.wrap(n)`: the low bits, whatever is lost.
-    pub fn wrapped(&mut self, ty: Ty, value: &ast::Expr, line: u32) -> Res<Expr> {
-        let got = self.expr(value, None)?;
-        if !self.is_int(&got.ty) {
-            let shown = self.settled(&got.ty).show();
-            return fail(line, format!("`wrap` takes a whole number, and this is {shown}"));
-        }
-        let got = self.own(got);
-        if matches!(self.find(&got.ty), Ty::Var(_)) {
-            self.unify(&got.ty, &ty);
-        }
-        Ok(Expr::new(Kind::Op("wrap", vec![got]), ty, line))
-    }
-
-    pub fn number_constant(&mut self, owner: &str, name: &str, want: Option<&Ty>, line: u32) -> Option<Expr> {
-        use std::f64::consts as math;
-        let float = |s: &mut Self, value: f64| {
-            let ty = s.float_ty(want);
-            Some(Expr::new(Kind::Float(value), ty, line))
-        };
-        if owner == "Math" {
-            return match name {
-                "PI" => float(self, math::PI),
-                "E" => float(self, math::E),
-                "SQRT2" => float(self, math::SQRT_2),
-                "LN2" => float(self, math::LN_2),
-                _ => None,
-            };
-        }
-        let number = self.number_named(owner)?;
-        let ty = Ty::Num(number);
-        if name == "BITS" {
-            return Some(Expr::new(Kind::Int(bits(number).into()), Ty::Num("u32"), line));
-        }
-        if is_float(number) {
-            let small = number == "f32";
-            let value = match name {
-                "MAX" => if small { f32::MAX.into() } else { f64::MAX },
-                "MIN" => if small { f32::MIN.into() } else { f64::MIN },
-                "EPSILON" => if small { f32::EPSILON.into() } else { f64::EPSILON },
-                _ => return None,
-            };
-            return Some(Expr::new(Kind::Float(value), ty, line));
-        }
-        let (low, high) = range(number);
-        let value = match name {
-            "MAX" => high,
-            "MIN" => low,
-            _ => return None,
-        };
-        Some(Expr::new(Kind::Int(value), ty, line))
     }
 
     pub fn print(&mut self, name: &str, args: &[Arg], line: u32) -> Res<Expr> {
@@ -268,7 +208,8 @@ impl Checker<'_> {
             // `__part(x, variant, field)` of a struct, a tuple or a union.
             ("__part", [of, variant, field]) => {
                 let of = self.expr(of, None)?;
-                let (Some(variant), Some(field)) = (self.const_int(variant), self.const_int(field)) else {
+                let (Some(variant), Some(field)) = (self.const_int(variant), self.const_int(field))
+                else {
                     return fail(line, "`__part` takes numbers");
                 };
                 let (variant, field) = (variant as usize, field as usize);
@@ -302,7 +243,8 @@ impl Checker<'_> {
                     quote(self, &out);
                 }
                 let ty = it.ty.clone();
-                let show = Kind::Derived("show", ty.boxed(), vec![it, self.borrow_mut(out.clone())]);
+                let show =
+                    Kind::Derived("show", ty.boxed(), vec![it, self.borrow_mut(out.clone())]);
                 self.emit(Stmt::Expr(Expr::new(show, Ty::Unit, line)));
                 if quotes {
                     quote(self, &out);
@@ -313,7 +255,11 @@ impl Checker<'_> {
                 let it = self.expr(it, None)?;
                 let so_far = self.value(so_far, &Ty::Num("u64"))?;
                 let ty = it.ty.clone();
-                Ok(Expr::new(Kind::Derived("hash", ty.boxed(), vec![it, so_far]), Ty::Num("u64"), line))
+                Ok(Expr::new(
+                    Kind::Derived("hash", ty.boxed(), vec![it, so_far]),
+                    Ty::Num("u64"),
+                    line,
+                ))
             }
             ("__compare", [a, b]) => {
                 let (a, b) = (self.expr(a, None)?, self.expr(b, None)?);
@@ -339,13 +285,5 @@ impl Checker<'_> {
             }
             _ => fail(line, format!("`{name}` is not defined")),
         }
-    }
-}
-
-pub(crate) fn range(number: &str) -> (i128, i128) {
-    let bits = bits(number);
-    match is_signed(number) {
-        true => (-(1 << (bits - 1)), (1 << (bits - 1)) - 1),
-        false => (0, (1 << bits) - 1),
     }
 }

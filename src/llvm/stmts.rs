@@ -115,7 +115,8 @@ impl Gen<'_> {
         self.open();
         let test = self.imm(test);
         self.close();
-        let (then, other, end) = (self.new_block("then"), self.new_block("else"), self.new_block("end"));
+        let (then, other, end) =
+            (self.new_block("then"), self.new_block("else"), self.new_block("end"));
         let empty = no.is_empty();
         self.choose(&test, &then, if empty { &end } else { &other });
         self.start(&then);
@@ -134,13 +135,13 @@ impl Gen<'_> {
     }
 
     fn repeat(&mut self, label: Label, body: &Block, step: &Block) {
-        let (top, next, end) = (self.new_block("loop"), self.new_block("next"), self.new_block("end"));
+        let (top, next, end) =
+            (self.new_block("loop"), self.new_block("next"), self.new_block("end"));
         self.jump(&top);
         self.start(&top);
-        self.f.scopes.push(Scope {
-            label: Some((label, end.clone(), next.clone())),
-            ..Scope::default()
-        });
+        self.f
+            .scopes
+            .push(Scope { label: Some((label, end.clone(), next.clone())), ..Scope::default() });
         self.block(body);
         self.close();
         self.jump(&next);

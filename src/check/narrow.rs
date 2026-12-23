@@ -17,8 +17,12 @@ impl Checker<'_> {
         match &cond.kind {
             ExprKind::Binary("!=", a, b) => (name(a, b), Vec::new()),
             ExprKind::Binary("==", a, b) => (Vec::new(), name(a, b)),
-            ExprKind::Binary("&&", a, b) => ([self.facts(a).0, self.facts(b).0].concat(), Vec::new()),
-            ExprKind::Binary("||", a, b) => (Vec::new(), [self.facts(a).1, self.facts(b).1].concat()),
+            ExprKind::Binary("&&", a, b) => {
+                ([self.facts(a).0, self.facts(b).0].concat(), Vec::new())
+            }
+            ExprKind::Binary("||", a, b) => {
+                (Vec::new(), [self.facts(a).1, self.facts(b).1].concat())
+            }
             ExprKind::Not(of) => {
                 let (yes, no) = self.facts(of);
                 (no, yes)
@@ -50,7 +54,9 @@ impl Checker<'_> {
 fn assigned(body: &[Stmt], names: &mut Vec<String>) {
     for stmt in body {
         match &stmt.kind {
-            StmtKind::Assign { target: Expr { kind: ExprKind::Name(name), .. }, op: "=", .. } => {
+            StmtKind::Assign {
+                target: Expr { kind: ExprKind::Name(name), .. }, op: "=", ..
+            } => {
                 names.push(name.clone());
             }
             StmtKind::If { then, other, .. } => {

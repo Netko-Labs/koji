@@ -1,0 +1,115 @@
+// Text read as the float nearest to what is written.
+
+import { Big, big, scaleUp, shiftUp, compareBig, addBig, subtract } from 'std/big'
+
+const ZERO = 48
+
+export function parseFloat<T extends Number>(text: string): T | null {
+  const bytes = text.bytes()
+  let at: usize = 0
+  const minus = bytes.length > 0 && bytes[0] == 45
+  if (minus || bytes.length > 0 && bytes[0] == 43) at = 1
+  const sign = minus ? T(-1) : T(1)
+  if (text[at:] == 'Infinity') return sign / T(0)
+  if (text[at:] == 'NaN') return T(0) / T(0)
+  let digits: u8[] = []
+  let point: i32 = 0
+  let seen = false
+  let after = false
+  while (at < bytes.length) {
+    const byte = bytes[at]
+    if (byte == 46 && !after) {
+      after = true
+    } else if (ZERO <= byte <= ZERO + 9) {
+      seen = true
+      if (after) point -= 1
+      if (digits.length > 0 || byte != ZERO) digits.push(byte - ZERO)
+    } else {
+      break
+    }
+    at += 1
+  }
+  if (!seen) return null
+  if (at < bytes.length) {
+    if (bytes[at] != 101 && bytes[at] != 69) return null
+    const power: i32 = parseInt(text[at + 1:]) ?? 100000
+    if (power == 100000) return null
+    point += clamp(power, -9999, 9999)
+  }
+  return sign * nearest(digits, point)
+}
+
+function nearest<T extends Number>(digits: u8[], point: i32): T {
+  if (digits.length == 0) return T(0)
+  const size = i32(digits.length) + point
+  if (size > 310) return T(1) / T(0)
+  if (size < -330) return T(0)
+  // Both exact in an f64, so one division rounds once.
+  if (T.BITS == 64 && digits.length <= 15 && -22 <= point <= 22) {
+    let whole: f64 = 0
+    for (const digit of digits) whole = whole * 10 + f64(digit)
+    let scale: f64 = 1
+    for (const _ of 0..abs(point)) scale *= 10
+    return T(point < 0 ? whole / scale : whole * scale)
+  }
+  let above = big(0)
+  for (const digit of digits) {
+    scaleUp(mut above, 10)
+    above = addBig(above, big(u64(digit)))
+  }
+  let below = big(1)
+  if (point > 0) {
+    for (const _ of 0..point) scaleUp(mut above, 10)
+  } else {
+    for (const _ of point..0) scaleUp(mut below, 10)
+  }
+  return ratio(move above, move below)
+}
+
+// The float nearest to `above / below`, a bit at a time.
+function ratio<T extends Number>(move above: Big, move below: Big): T {
+  const width = T.BITS == 32 ? 24 : 53
+  const least = T.BITS == 32 ? -149 : -1074
+  const bias = T.BITS == 32 ? 150 : 1075
+  let exponent = bitsOf(above) - bitsOf(below) - width
+  exponent = max(exponent, least)
+  if (exponent > 0) shiftUp(mut below, u32(exponent)) else shiftUp(mut above, u32(-exponent))
+  let mantissa: u64 = 0
+  const steps = u32(max(bitsOf(above) - bitsOf(below), 0))
+  shiftUp(mut below, steps)
+  let left = steps + 1
+  while (left > 0) {
+    left -= 1
+    mantissa = mantissa * 2
+    if (compareBig(above, below) >= 0) {
+      subtract(mut above, below)
+      mantissa += 1
+    }
+    scaleUp(mut above, 2)
+  }
+  // `above` is what is left, doubled, against one step of `below`.
+  let half = compareBig(above, below)
+  if (mantissa >> width > 0) {
+    // One bit too many: it is the half now.
+    const odd = mantissa % 2 == 1
+    const rest = above.length > 0
+    half = odd ? (rest ? 1 : 0) : -1
+    mantissa = mantissa / 2
+    exponent += 1
+  }
+  if (half > 0 || half == 0 && mantissa % 2 == 1) mantissa += 1
+  if (mantissa >> width > 0) {
+    mantissa = mantissa / 2
+    exponent += 1
+  }
+  const normal = mantissa >> (width - 1) > 0
+  const field = normal ? u64(exponent + bias) : 0
+  if (field >= (T.BITS == 32 ? 0xff : 0x7ff)) return T(1) / T(0)
+  const fraction = mantissa & (1 << (width - 1)) - 1
+  return T.fromBits(field << (width - 1) | fraction)
+}
+
+function bitsOf(n: Big): i32 {
+  if (n.length == 0) return 0
+  return i32(n.length) * 32 - i32(leadingZeros(n[-1]))
+}

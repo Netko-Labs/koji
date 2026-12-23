@@ -93,7 +93,10 @@ impl Gen<'_> {
                 }
                 ty => {
                     heads.push(format!("{} %a{at}", self.c_ty(ty)));
-                    args.push(format!("{} %a{at}", self.c_ty(ty).split(' ').next().unwrap_or("ptr")));
+                    args.push(format!(
+                        "{} %a{at}",
+                        self.c_ty(ty).split(' ').next().unwrap_or("ptr")
+                    ));
                 }
             }
         }
@@ -112,7 +115,8 @@ impl Gen<'_> {
             let a = self.let_(format!("icmp eq ptr {now}, %a{at}"));
             let b = self.let_(format!("icmp eq i64 {length}, %n{at}"));
             let same = self.let_(format!("and i1 {a}, {b}"));
-            let says = format!("`{}` changed the length of an array that is its caller's", export.name);
+            let says =
+                format!("`{}` changed the length of an array that is its caller's", export.name);
             self.or_trap(&same, |g| g.trap(&says, fun.line));
         }
         let ret_ty = if self.needs_drop(&ret) { "ptr".into() } else { ty };
@@ -151,7 +155,10 @@ fn owns(checked: &Checked, ty: &Ty) -> bool {
     match ty {
         Ty::Str | Ty::Array(_) => true,
         Ty::Fixed(of, _) => owns(checked, of),
-        ty => checked.shapes.get(ty).is_some_and(|shape| shape.all().into_iter().any(|ty| owns(checked, ty))),
+        ty => checked
+            .shapes
+            .get(ty)
+            .is_some_and(|shape| shape.all().into_iter().any(|ty| owns(checked, ty))),
     }
 }
 
@@ -233,15 +240,18 @@ impl Header<'_> {
         let text = match self.checked.shapes.get(ty) {
             Some(Shape::Enum(variants)) => {
                 let each = variants.iter().enumerate().map(|(at, (variant, _))| {
-                    let variant: String =
-                        variant.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                    let variant: String = variant
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                        .collect();
                     format!("  {name}_{variant} = {at},\n")
                 });
                 format!("typedef uint8_t {name};\nenum {{\n{}}};\n\n", each.collect::<String>())
             }
             Some(Shape::Struct(fields)) if !owns(self.checked, ty) => {
                 let fields: Vec<_> = fields.clone();
-                let each = fields.iter().map(|(name, ty)| format!("  {};\n", self.member(ty, name)));
+                let each =
+                    fields.iter().map(|(name, ty)| format!("  {};\n", self.member(ty, name)));
                 let body: String = each.collect();
                 format!("typedef struct {name} {{\n{body}}} {name};\n\n")
             }
@@ -267,14 +277,19 @@ impl Header<'_> {
                 match &**of {
                     Ty::Str => vec![format!("{held}char *{name}"), format!("size_t {name}Length")],
                     Ty::Array(of) => {
-                        vec![format!("{held}{} *{name}", self.name(of)), format!("size_t {name}Length")]
+                        vec![
+                            format!("{held}{} *{name}", self.name(of)),
+                            format!("size_t {name}Length"),
+                        ]
                     }
                     of => vec![format!("{held}{} *{name}", self.name(of))],
                 }
             }
             Ty::Num(_) | Ty::Bool => vec![format!("{} {name}", self.name(ty))],
             ty if self.is_bare(ty) => vec![format!("{} {name}", self.name(ty))],
-            Ty::Lanes(..) | Ty::Mask(_) | Ty::Fixed(..) => vec![format!("const {}", self.member(ty, name))],
+            Ty::Lanes(..) | Ty::Mask(_) | Ty::Fixed(..) => {
+                vec![format!("const {}", self.member(ty, name))]
+            }
             ty => vec![format!("const {} *{name}", self.name(ty))],
         }
     }

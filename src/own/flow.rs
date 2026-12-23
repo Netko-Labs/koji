@@ -76,7 +76,9 @@ impl Event {
     /// Whom it asks for what they have.
     pub fn asks(&self) -> Vec<Var> {
         match self {
-            Event::Use { path, how, .. } if path.is_through() && *how != How::End => vec![path.root],
+            Event::Use { path, how, .. } if path.is_through() && *how != How::End => {
+                vec![path.root]
+            }
             Event::Use { path, how: How::Look | How::Move | How::Lend(_), .. } => vec![path.root],
             Event::Hold { from, .. } => from.clone(),
             Event::Touch { vars, .. } | Event::Give { vars, .. } => vars.clone(),

@@ -1,0 +1,96 @@
+// Whole numbers without an end, as far as floats need them.
+
+const ZERO = 48
+
+// Lowest part first.
+export type Big = u32[]
+
+export function big(value: u64): Big {
+  let out: Big = [u32.wrap(value), u32.wrap(value >> 32)]
+  trim(mut out)
+  return out
+}
+
+export function trim(mut n: Big) {
+  while (n.length > 0 && n[-1] == 0) n.pop()
+}
+
+export function scaleUp(mut n: Big, by: u32) {
+  let carry: u64 = 0
+  for (mut part of n) {
+    const next = u64(part) * u64(by) + carry
+    part = u32.wrap(next)
+    carry = next >> 32
+  }
+  if (carry > 0) n.push(u32(carry))
+}
+
+export function shiftUp(mut n: Big, by: u32) {
+  if (n.length == 0) return
+  scaleUp(mut n, 1 << by % 32)
+  const parts = usize(by / 32)
+  if (parts == 0) return
+  let out: Big = []
+  for (const _ of 0..parts) out.push(0)
+  out.append(n)
+  n = move out
+}
+
+export function compareBig(a: Big, b: Big): i32 {
+  if (a.length != b.length) return a.length < b.length ? -1 : 1
+  for (const [x, y] of reversed(zip(a, b))) {
+    if (x != y) return x < y ? -1 : 1
+  }
+  return 0
+}
+
+export function addBig(a: Big, b: Big): Big {
+  let out: Big = []
+  let carry: u64 = 0
+  for (const i of 0..max(a.length, b.length)) {
+    carry += u64(a.at(i) ?? 0) + u64(b.at(i) ?? 0)
+    out.push(u32.wrap(carry))
+    carry = carry >> 32
+  }
+  if (carry > 0) out.push(u32(carry))
+  return out
+}
+
+// `a` is not less than `b`.
+export function subtract(mut a: Big, b: Big) {
+  let borrow: u64 = 0
+  for (const i of 0..a.length) {
+    const take = u64(b.at(i) ?? 0) + borrow
+    const from = u64(a[i])
+    borrow = from < take ? 1 : 0
+    a[i] = u32.wrap(wrapSub(from, take))
+  }
+  trim(mut a)
+}
+
+// The next digit of `a / b`, below 10. What is left stays in `a`.
+export function nextDigit(mut a: Big, b: Big): u8 {
+  let digit: u8 = 0
+  while (compareBig(a, b) >= 0) {
+    subtract(mut a, b)
+    digit += 1
+  }
+  return digit
+}
+
+// `above / below` in digits. What is left stays in `above`.
+export function quotient(mut above: Big, below: Big): u8[] {
+  let scales: Big[] = [below]
+  while (compareBig(scales[-1], above) <= 0) {
+    let next = scales[-1].clone()
+    scaleUp(mut next, 10)
+    scales.push(move next)
+  }
+  let digits: u8[] = []
+  for (const scale of reversed(scales)) {
+    const digit = nextDigit(mut above, scale)
+    if (digits.length > 0 || digit > 0) digits.push(digit + ZERO)
+  }
+  if (digits.length == 0) digits.push(ZERO)
+  return digits
+}

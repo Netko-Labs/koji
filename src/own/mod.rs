@@ -3,6 +3,7 @@
 //! and nothing changes or ends while somebody still looks at it.
 
 mod build;
+mod closures;
 mod flow;
 mod judge;
 mod places;
@@ -58,12 +59,27 @@ enum How {
 
 #[derive(Debug, Clone)]
 enum Event {
-    Use { path: Path, how: How, line: u32 },
+    Use {
+        path: Path,
+        how: How,
+        line: u32,
+    },
     /// `var` now has what the others had, and this loan.
-    Hold { var: Var, from: Vec<Var>, loan: Option<LoanId>, line: u32 },
-    Touch { vars: Vec<Var>, line: u32 },
+    Hold {
+        var: Var,
+        from: Vec<Var>,
+        loan: Option<LoanId>,
+        line: u32,
+    },
+    Touch {
+        vars: Vec<Var>,
+        line: u32,
+    },
     /// Given back to the caller.
-    Give { vars: Vec<Var>, line: u32 },
+    Give {
+        vars: Vec<Var>,
+        line: u32,
+    },
     /// A local starts over, as it does in each round of a loop.
     New(Var),
 }
@@ -94,7 +110,8 @@ pub fn check(program: &Program, checked: &Checked) -> Result<(), Diag> {
     for fun in checked.funs.iter().filter(|fun| !fun.is_extern) {
         // The library moves elements about and leaves holes that it fills.
         let trusted = program.modules[fun.module].path.starts_with("std/");
-        let result = words::no_kept_views(checked, fun).and_then(|()| build::function(checked, fun, trusted));
+        let result = words::no_kept_views(checked, fun)
+            .and_then(|()| build::function(checked, fun, trusted));
         result.map_err(|diag| diag.within(fun.module))?;
     }
     Ok(())

@@ -53,7 +53,9 @@ impl Checker<'_> {
                 Shape::Struct(fields.collect())
             }
             Ty::Option(of) => Shape::Enum(vec![("null".into(), vec![]), ("it".into(), one(of))]),
-            Ty::Result(of, err) => Shape::Enum(vec![("ok".into(), one(of)), ("err".into(), one(err))]),
+            Ty::Result(of, err) => {
+                Shape::Enum(vec![("ok".into(), one(of)), ("err".into(), one(err))])
+            }
             Ty::Soa(row, size) => {
                 let Some(Shape::Struct(fields)) = self.shape(row, line)? else { return Ok(None) };
                 let column = |ty: Ty| match (size, ty) {
@@ -68,7 +70,8 @@ impl Checker<'_> {
                 if let Some(decl) = self.structs.get(key).cloned() {
                     let names = decl.ast.generics.iter().map(|(name, _)| name.clone());
                     let subst: HashMap<_, _> = names.zip(args.iter().cloned()).collect();
-                    let fields = self.elsewhere(decl.module, subst, |s| s.fields(&decl.ast.fields, line))?;
+                    let fields =
+                        self.elsewhere(decl.module, subst, |s| s.fields(&decl.ast.fields, line))?;
                     Shape::Struct(fields)
                 } else if let Some(decl) = self.unions.get(key).cloned() {
                     let variants = self.elsewhere(decl.module, HashMap::new(), |s| {
@@ -152,9 +155,12 @@ impl Checker<'_> {
 fn has_var(ty: &Ty) -> bool {
     match ty {
         Ty::Var(_) => true,
-        Ty::Array(a) | Ty::Option(a) | Ty::View(a) | Ty::MutRef(a) | Ty::Fixed(a, _) | Ty::Soa(a, _) => {
-            has_var(a)
-        }
+        Ty::Array(a)
+        | Ty::Option(a)
+        | Ty::View(a)
+        | Ty::MutRef(a)
+        | Ty::Fixed(a, _)
+        | Ty::Soa(a, _) => has_var(a),
         Ty::Result(a, b) => has_var(a) || has_var(b),
         Ty::Named(_, all) | Ty::Tuple(all) => all.iter().any(has_var),
         _ => false,

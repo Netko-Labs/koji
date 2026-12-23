@@ -30,9 +30,11 @@ impl Checker<'_> {
             let ty = if iter::is_chain(on) { None } else { Some(self.peek(on)?) };
             let own = match &ty {
                 Some(ty @ Ty::Named(key, _)) => {
-                    self.method_key(ty, name).is_some() || !matches!(key.split('@').next(), Some("Map" | "Set"))
+                    self.method_key(ty, name).is_some()
+                        || !matches!(key.split('@').next(), Some("Map" | "Set"))
                 }
-                Some(Ty::Array(_) | Ty::Fixed(..) | Ty::Lanes(..) | Ty::Mask(_) | Ty::Soa(..)) | None => false,
+                Some(Ty::Array(_) | Ty::Fixed(..) | Ty::Lanes(..) | Ty::Mask(_) | Ty::Soa(..))
+                | None => false,
                 Some(_) => true,
             };
             if !own {
@@ -47,7 +49,14 @@ impl Checker<'_> {
         self.method(of, name, args, want, line)
     }
 
-    pub fn method(&mut self, of: Expr, name: &str, args: &[Arg], want: Option<&Ty>, line: u32) -> Res<Expr> {
+    pub fn method(
+        &mut self,
+        of: Expr,
+        name: &str,
+        args: &[Arg],
+        want: Option<&Ty>,
+        line: u32,
+    ) -> Res<Expr> {
         let mut ty = self.known(&of.ty, line)?;
         // A method belongs to one type, so a literal has to be of one by now.
         if let Ty::Var(_) = ty {
@@ -85,8 +94,12 @@ impl Checker<'_> {
         if self.is_number(&ty) || matches!(ty, Ty::Lanes(..)) {
             let this = self.hold(of);
             self.f.scopes.push(Default::default());
-            self.bind_name("it", super::Binding::Narrowed(this, Box::new(super::Binding::Local(0))));
-            let it = Arg { name: None, value: ast::Expr { kind: ExprKind::Name("it".into()), line } };
+            self.bind_name(
+                "it",
+                super::Binding::Narrowed(this, Box::new(super::Binding::Local(0))),
+            );
+            let it =
+                Arg { name: None, value: ast::Expr { kind: ExprKind::Name("it".into()), line } };
             let all: Vec<_> = std::iter::once(it).chain(args.iter().cloned()).collect();
             let got = self.builtin(name, &all, want, line);
             self.f.scopes.pop();
@@ -96,7 +109,11 @@ impl Checker<'_> {
         }
         if let Ty::Option(inner) = &ty {
             let help = format!("write `?.{name}(...)`, or check it with `if (const x = ...)`");
-            return crate::diag::fail_with(line, format!("this may be null, and `.{name}` is on {}", inner.show()), help);
+            return crate::diag::fail_with(
+                line,
+                format!("this may be null, and `.{name}` is on {}", inner.show()),
+                help,
+            );
         }
         fail(line, format!("{} has no method `{name}`", self.settled(&ty).show()))
     }
@@ -130,7 +147,8 @@ impl Checker<'_> {
                 let value = self.value(value, row)?;
                 let value = self.hold(value);
                 for (i, column) in self.columns(of, line)?.into_iter().enumerate() {
-                    let cell = Expr::new(Kind::Field(value.clone().boxed(), i), element(&column.ty), line);
+                    let cell =
+                        Expr::new(Kind::Field(value.clone().boxed(), i), element(&column.ty), line);
                     let cell = self.moved(cell);
                     let push = Kind::Op("push", vec![self.borrow_mut(column), cell]);
                     self.emit(crate::hir::Stmt::Expr(Expr::new(push, Ty::Unit, line)));
@@ -179,9 +197,9 @@ impl Checker<'_> {
                 let text = self.borrow(of.clone());
                 Ok(Some(Expr::new(Kind::Derived("parse", to.boxed(), vec![text]), ty, line)))
             }
-            (Ty::Array(_), "slice", [_] | [_, _]) => {
-                self.sliced(of.clone(), values.first().copied(), values.get(1).copied(), line).map(Some)
-            }
+            (Ty::Array(_), "slice", [_] | [_, _]) => self
+                .sliced(of.clone(), values.first().copied(), values.get(1).copied(), line)
+                .map(Some),
             (Ty::Num(to), "toBits", []) => {
                 let ty = Ty::Num(if crate::types::bits(to) == 32 { "u32" } else { "u64" });
                 let value = self.own(of.clone());

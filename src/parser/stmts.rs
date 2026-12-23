@@ -113,10 +113,8 @@ impl Parser {
         let Some(op) = op else {
             return Ok(StmtKind::Expr(target));
         };
-        let settable = matches!(
-            target.kind,
-            ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..)
-        );
+        let settable =
+            matches!(target.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..));
         if !settable {
             return fail(target.line, "only a variable, a field or an element can be assigned");
         }
@@ -128,7 +126,10 @@ impl Parser {
         self.need("(")?;
         let mutable = self.eat_word("mut");
         if !mutable && !self.eat_word("const") {
-            return fail(line, "a loop reads `for (const x of xs)`, or `for (mut x of xs)` to edit");
+            return fail(
+                line,
+                "a loop reads `for (const x of xs)`, or `for (mut x of xs)` to edit",
+            );
         }
         let pattern = self.pattern()?;
         self.need_word("of")?;

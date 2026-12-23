@@ -38,9 +38,8 @@ pub enum Size {
     Const(String),
 }
 
-pub const NUMBERS: &[&str] = &[
-    "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64",
-];
+pub const NUMBERS: &[&str] =
+    &["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize", "f32", "f64"];
 
 /// More lanes than this and `f32[N]` is only an array: a mask has to fit a `u64`.
 pub const MOST_LANES: usize = 64;

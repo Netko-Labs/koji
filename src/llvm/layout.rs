@@ -157,9 +157,9 @@ impl Gen<'_> {
         match ty {
             Ty::Str | Ty::Array(_) => true,
             Ty::Fixed(of, _) => self.needs_drop(of),
-            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_) | Ty::Soa(..) => {
-                self.shape(ty).is_some_and(|shape| shape.all().into_iter().any(|ty| self.needs_drop(ty)))
-            }
+            Ty::Named(..) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_) | Ty::Soa(..) => self
+                .shape(ty)
+                .is_some_and(|shape| shape.all().into_iter().any(|ty| self.needs_drop(ty))),
             _ => false,
         }
     }
@@ -184,7 +184,10 @@ impl Gen<'_> {
             ty if self.needs_drop(ty) => "ptr noalias noundef nonnull".into(),
             ty => {
                 let (size, align) = self.layout(ty);
-                format!("ptr noalias noundef readonly align {align} dereferenceable({})", size.max(1))
+                format!(
+                    "ptr noalias noundef readonly align {align} dereferenceable({})",
+                    size.max(1)
+                )
             }
         }
     }

@@ -39,7 +39,13 @@ impl Checker<'_> {
         Ok(Expr::new(Kind::Unary("-", got.boxed()), ty, line))
     }
 
-    pub fn logic(&mut self, op: &'static str, a: &ast::Expr, b: &ast::Expr, line: u32) -> Res<Expr> {
+    pub fn logic(
+        &mut self,
+        op: &'static str,
+        a: &ast::Expr,
+        b: &ast::Expr,
+        line: u32,
+    ) -> Res<Expr> {
         let facts = self.facts(a);
         let left = self.expr(a, Some(&Ty::Bool))?;
         if let ty @ Ty::Mask(_) = self.find(&left.ty) {
@@ -69,13 +75,15 @@ impl Checker<'_> {
         let hint = if compares { None } else { want };
         let mut left = self.expr(a, hint)?;
         // A literal takes its type from the other side, whichever that is.
-        let open = matches!(self.find(&left.ty), Ty::Var(_)) || matches!(a.kind, ast::ExprKind::Null);
+        let open =
+            matches!(self.find(&left.ty), Ty::Var(_)) || matches!(a.kind, ast::ExprKind::Null);
         let ty = left.ty.clone();
         let right = self.expr(b, if open { hint } else { Some(&ty) })?;
         if open && matches!(a.kind, ast::ExprKind::Str(_)) {
             left = self.expr(a, Some(&right.ty.clone()))?;
         }
-        if matches!(a.kind, ast::ExprKind::Str(_)) && matches!(self.find(&right.ty), Ty::Named(..)) {
+        if matches!(a.kind, ast::ExprKind::Str(_)) && matches!(self.find(&right.ty), Ty::Named(..))
+        {
             left = self.expr(a, Some(&right.ty.clone()))?;
         }
         if compares {
@@ -94,7 +102,8 @@ impl Checker<'_> {
             let a = self.own(a);
             return Ok(Expr::new(Kind::Binary(op, a.boxed(), b.boxed()), x, line));
         }
-        let of_number = |s: &Self, ty: &Ty| s.is_number(ty) || matches!(ty, Ty::Lanes(..) | Ty::Lane(_));
+        let of_number =
+            |s: &Self, ty: &Ty| s.is_number(ty) || matches!(ty, Ty::Lanes(..) | Ty::Lane(_));
         for ty in [&x, &y] {
             if !of_number(self, ty) {
                 self.known(ty, line)?;
@@ -171,11 +180,16 @@ impl Checker<'_> {
             let (a, b) = (self.coerce(a, &ty)?, self.coerce(b, &ty)?);
             return Ok(Expr::new(Kind::Binary(op, a.boxed(), b.boxed()), Ty::Bool, line));
         }
-        let fit = |s: &mut Self, e: Expr| if s.unify(&e.ty, &ty) { Ok(e) } else { s.coerce(e, &ty) };
+        let fit =
+            |s: &mut Self, e: Expr| if s.unify(&e.ty, &ty) { Ok(e) } else { s.coerce(e, &ty) };
         let (a, b) = (fit(self, a)?, fit(self, b)?);
         if let "==" | "!=" = op {
             let same = Expr::new(Kind::Derived("eq", ty.boxed(), vec![a, b]), Ty::Bool, line);
-            return Ok(if op == "==" { same } else { Expr::new(Kind::Unary("!", same.boxed()), Ty::Bool, line) });
+            return Ok(if op == "==" {
+                same
+            } else {
+                Expr::new(Kind::Unary("!", same.boxed()), Ty::Bool, line)
+            });
         }
         let order = Expr::new(Kind::Derived("cmp", ty.boxed(), vec![a, b]), Ty::Num("i32"), line);
         let zero = Expr::new(Kind::Int(0), Ty::Num("i32"), line);
@@ -184,7 +198,12 @@ impl Checker<'_> {
 
     /// `0 <= i < n`: what is in the middle is worked out once, and what comes
     /// after a `false` not at all.
-    pub fn chain(&mut self, left: Expr, rest: &[(&'static str, ast::Expr)], line: u32) -> Res<Expr> {
+    pub fn chain(
+        &mut self,
+        left: Expr,
+        rest: &[(&'static str, ast::Expr)],
+        line: u32,
+    ) -> Res<Expr> {
         let Some(((op, right), rest)) = rest.split_first() else {
             return fail(line, "a comparison needs two sides");
         };
@@ -244,4 +263,3 @@ pub(crate) fn both(op: &str, a: Expr, b: Expr, line: u32) -> Expr {
     };
     Expr::new(kind, Ty::Bool, line)
 }
-

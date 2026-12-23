@@ -130,9 +130,7 @@ impl Checker<'_> {
                 Ty::Named(name.clone(), args.iter().map(|a| *one(a)).collect())
             }
             Ty::Tuple(all) => Ty::Tuple(all.iter().map(|a| *one(a)).collect()),
-            Ty::Fn(params, ret) => {
-                Ty::Fn(params.iter().map(|a| *one(a)).collect(), one(ret))
-            }
+            Ty::Fn(params, ret) => Ty::Fn(params.iter().map(|a| *one(a)).collect(), one(ret)),
             _ => ty,
         }
     }
@@ -159,9 +157,7 @@ impl Checker<'_> {
                 format!("this may be null, and it goes where {} is", want.show()),
                 "write `?? ...` after it, or check it with `if (const x = ...)`",
             ),
-            (Ty::Num(_), Ty::Num(to)) => {
-                fail_with(line, message, format!("say so: `{to}(...)`"))
-            }
+            (Ty::Num(_), Ty::Num(to)) => fail_with(line, message, format!("say so: `{to}(...)`")),
             (Ty::Mask(_), Ty::Bool) => {
                 fail_with(line, "this is one bool a lane", "write `any(...)` or `all(...)`")
             }
@@ -172,9 +168,11 @@ impl Checker<'_> {
     /// The type, when what comes next cannot do without it.
     pub fn known(&self, ty: &Ty, line: u32) -> Res<Ty> {
         match self.find(ty) {
-            Ty::Var(id) if self.vars[id].kind == VarKind::Any => {
-                fail_with(line, "nothing says what type this is yet", "write it: `const x: T = ...`")
-            }
+            Ty::Var(id) if self.vars[id].kind == VarKind::Any => fail_with(
+                line,
+                "nothing says what type this is yet",
+                "write it: `const x: T = ...`",
+            ),
             ty => Ok(ty),
         }
     }

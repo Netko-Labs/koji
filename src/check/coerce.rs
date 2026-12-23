@@ -26,7 +26,11 @@ impl Checker<'_> {
     }
 
     /// What is made for a place of type `want`: a borrow, if that is a view.
-    pub fn enclosed_as(&mut self, want: &Ty, make: impl FnOnce(&mut Self) -> Res<Expr>) -> Res<Expr> {
+    pub fn enclosed_as(
+        &mut self,
+        want: &Ty,
+        make: impl FnOnce(&mut Self) -> Res<Expr>,
+    ) -> Res<Expr> {
         let got = self.enclosed(make)?;
         Ok(if let Ty::View(_) = self.find(want) { self.borrow(got) } else { got })
     }
@@ -71,7 +75,9 @@ impl Checker<'_> {
                 return Ok(self.borrow(e));
             }
             (Ty::Option(inner), Ty::Option(have)) => {
-                if let (Ty::View(_), false) = (self.find(have), matches!(self.find(inner), Ty::View(_))) {
+                if let (Ty::View(_), false) =
+                    (self.find(have), matches!(self.find(inner), Ty::View(_)))
+                {
                     return self.cloned_option(e, inner, &to);
                 }
             }
@@ -128,7 +134,13 @@ impl Checker<'_> {
     pub fn payload(&mut self, place: &Expr, variant: usize, field: usize, line: u32) -> Res<Expr> {
         let ty = match self.find(&place.ty) {
             Ty::Option(of) => *of,
-            Ty::Result(of, err) => if variant == super::shapes::OK { *of } else { *err },
+            Ty::Result(of, err) => {
+                if variant == super::shapes::OK {
+                    *of
+                } else {
+                    *err
+                }
+            }
             ty => match self.shape(&ty, line)? {
                 Some(super::Shape::Enum(variants)) => variants[variant].1[field].1.clone(),
                 _ => return self.mismatch(&ty, &Ty::Never, line),

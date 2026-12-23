@@ -2,17 +2,20 @@
 //! the language written out in full.
 
 mod arrows;
+mod assign;
 mod builtins;
 mod calls;
 mod coerce;
 mod consts;
+mod convert;
 mod derive;
 mod effects;
 mod exports;
 mod exprs;
 mod finish;
-mod iter;
+mod index;
 mod items;
+mod iter;
 mod lanes;
 mod literals;
 mod matching;
@@ -29,6 +32,7 @@ mod shapes;
 mod stmts;
 mod tests;
 mod unify;
+mod walk;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -103,9 +107,16 @@ pub(crate) enum Binding {
 /// Where a `return` goes.
 #[derive(Debug, Clone)]
 pub(crate) enum Goal {
-    Fun { ret: Ty, throws: Option<Ty> },
+    Fun {
+        ret: Ty,
+        throws: Option<Ty>,
+    },
     /// Out of an arrow written into a loop: its value, then the way out.
-    Inline { ret: Ty, result: LocalId, label: Label },
+    Inline {
+        ret: Ty,
+        result: LocalId,
+        label: Label,
+    },
 }
 
 /// The function being checked.

@@ -80,7 +80,9 @@ fn a_program_stops_before_it_goes_wrong() {
     each("stops", include_str!("cases/traps-stop.kome"), |file, source| {
         let (line, says) = mistake(source);
         let run = kome(&["run", file]);
-        let right = run.code == 101 && run.err.contains(&format!("{file}:{line}: ")) && run.err.contains(says);
+        let right = run.code == 101
+            && run.err.contains(&format!("{file}:{line}: "))
+            && run.err.contains(says);
         if right { Ok(()) } else { Err(all(&run)) }
     });
 }

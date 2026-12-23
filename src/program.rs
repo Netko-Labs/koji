@@ -2,7 +2,7 @@
 //! the standard library every file sees.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::ast::Item;
 use crate::diag::{Diag, Res, fail, fail_with};
@@ -13,12 +13,14 @@ const PRELUDE: &[(&str, &str)] = &[
     ("std/show", include_str!("../std/show.kome")),
     ("std/number", include_str!("../std/number.kome")),
     ("std/float", include_str!("../std/float.kome")),
+    ("std/parse", include_str!("../std/parse.kome")),
     ("std/text", include_str!("../std/text.kome")),
     ("std/array", include_str!("../std/array.kome")),
     ("std/map", include_str!("../std/map.kome")),
 ];
 
 const IMPORTED: &[(&str, &str)] = &[
+    ("std/big", include_str!("../std/big.kome")),
     ("std/fs", include_str!("../std/fs.kome")),
     ("std/time", include_str!("../std/time.kome")),
     ("std/test", include_str!("../std/test.kome")),
@@ -29,6 +31,8 @@ pub const TESTS: &str = "std/test";
 
 pub struct Module {
     pub path: String,
+    /// Where it is, however an import spells it. None in the library.
+    file: Option<PathBuf>,
     pub source: String,
     pub items: Vec<Item>,
     /// What a name means in this file: the key of an item, here or elsewhere.
@@ -47,13 +51,13 @@ impl Program {
     pub fn load(path: &Path, tests: bool) -> Result<Program, String> {
         let mut program = Program { modules: Vec::new(), main: 0, prelude: HashMap::new() };
         for (name, source) in PRELUDE {
-            let at = program.add(name, source)?;
+            let at = program.add(name, source, None)?;
             program.prelude.extend(program.modules[at].exports.clone());
         }
         program.main = program.file(path)?;
         if tests && program.module(TESTS).is_none() {
             let (name, source) = IMPORTED[IMPORTED.len() - 1];
-            program.add(name, source)?;
+            program.add(name, source, None)?;
         }
         Ok(program)
     }
@@ -79,16 +83,17 @@ impl Program {
 
     fn file(&mut self, path: &Path) -> Result<usize, String> {
         let shown = path.display().to_string();
-        if let Some(at) = self.modules.iter().position(|m| m.path == shown) {
+        let file = path.canonicalize().map_err(|e| format!("{shown}: {e}"))?;
+        if let Some(at) = self.modules.iter().position(|m| m.file.as_ref() == Some(&file)) {
             return Ok(at);
         }
         let source = std::fs::read_to_string(path).map_err(|e| format!("{shown}: {e}"))?;
-        self.add(&shown, &source)
+        self.add(&shown, &source, Some(file))
     }
 
     /// Its imports are loaded after it is in the list, so two files may import
     /// each other.
-    fn add(&mut self, path: &str, source: &str) -> Result<usize, String> {
+    fn add(&mut self, path: &str, source: &str, file: Option<PathBuf>) -> Result<usize, String> {
         let at = self.modules.len();
         let items = parse(source).map_err(|d| d.render(path, source))?;
         let mut names = HashMap::new();
@@ -103,13 +108,14 @@ impl Program {
             }
         }
         let (path, source) = (path.to_string(), source.to_string());
-        self.modules.push(Module { path, source, items, names, exports });
+        self.modules.push(Module { path, file, source, items, names, exports });
         for item in self.modules[at].items.clone() {
             if let Item::Import { names, from, line } = item {
                 let from = self.import(at, &from, line)?;
                 for (name, local) in names {
                     let found = self.modules[from].exports.get(&name).cloned();
-                    let key = found.ok_or_else(|| self.render(&self.missing(at, from, &name, line)))?;
+                    let key =
+                        found.ok_or_else(|| self.render(&self.missing(at, from, &name, line)))?;
                     self.modules[at].names.insert(local, key);
                 }
             }
@@ -120,7 +126,7 @@ impl Program {
     fn import(&mut self, at: usize, from: &str, line: u32) -> Result<usize, String> {
         if let Some((name, source)) = IMPORTED.iter().find(|(name, _)| *name == from) {
             let known = self.modules.iter().position(|m| m.path == *name);
-            return known.map_or_else(|| self.add(name, source), Ok);
+            return known.map_or_else(|| self.add(name, source, None), Ok);
         }
         let asked: Res<PathBuf> = if from.starts_with('.') {
             let file = Path::new(&self.modules[at].path).with_file_name("").join(from);
@@ -134,8 +140,7 @@ impl Program {
             )
         };
         let file = asked.map_err(|d| self.render(&d.within(at)))?;
-        let file: PathBuf = file.components().filter(|c| c.as_os_str() != ".").collect();
-        self.file(&file)
+        self.file(&plain(&file))
     }
 
     fn missing(&self, at: usize, from: usize, name: &str, line: u32) -> Diag {
@@ -147,6 +152,24 @@ impl Program {
         };
         diag.unwrap_err().within(at)
     }
+}
+
+/// `a/b/../c` as `a/c`, unless a link makes that another place.
+fn plain(path: &Path) -> PathBuf {
+    let mut short = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir
+                if matches!(short.components().next_back(), Some(Component::Normal(_))) =>
+            {
+                short.pop();
+            }
+            part => short.push(part),
+        }
+    }
+    let same = matches!((short.canonicalize(), path.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if same { short } else { path.into() }
 }
 
 fn named(item: &Item) -> Option<(&str, bool)> {

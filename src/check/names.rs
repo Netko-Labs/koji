@@ -42,7 +42,10 @@ impl Checker<'_> {
                         Ty::Soa(of.boxed(), size.map(Size::Is))
                     }
                     other => {
-                        return fail(line, format!("`soa` needs fields, and {} has none", other.show()));
+                        return fail(
+                            line,
+                            format!("`soa` needs fields, and {} has none", other.show()),
+                        );
                     }
                 }
             }

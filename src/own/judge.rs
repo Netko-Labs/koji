@@ -40,7 +40,13 @@ struct Judge<'a> {
 }
 
 impl Judge<'_> {
-    fn event(&self, event: &Event, state: &State, live: &HashSet<Var>, at: (usize, usize)) -> Res<()> {
+    fn event(
+        &self,
+        event: &Event,
+        state: &State,
+        live: &HashSet<Var>,
+        at: (usize, usize),
+    ) -> Res<()> {
         match event {
             Event::Use { path, how, line } => {
                 self.is_there(path, how, state, *line)?;
@@ -64,7 +70,11 @@ impl Judge<'_> {
         let shown = self.words.path(gone);
         let help = "`.clone()` it where it is moved, or use it before";
         if *when == line {
-            return fail_with(line, format!("{shown} is moved here in every round, and there is only one"), help);
+            return fail_with(
+                line,
+                format!("{shown} is moved here in every round, and there is only one"),
+                help,
+            );
         }
         fail_with(line, format!("{shown} is not here any more: it was moved on line {when}"), help)
     }
@@ -97,8 +107,12 @@ impl Judge<'_> {
         let mut waiting = vec![(from.0, from.1 + 1, state.clone())];
         while let Some((at, first, mut state)) = waiting.pop() {
             for event in &self.graph.blocks[at].events[first..] {
-                let has = |var: &Var| state.held.get(var).is_some_and(|loans| loans.contains(&loan));
-                if !matches!(event, Event::Hold { .. }) && event.line() > 0 && event.asks().iter().any(has) {
+                let has =
+                    |var: &Var| state.held.get(var).is_some_and(|loans| loans.contains(&loan));
+                if !matches!(event, Event::Hold { .. })
+                    && event.line() > 0
+                    && event.asks().iter().any(has)
+                {
                     return Some(event.line());
                 }
                 state.apply(event);
@@ -120,7 +134,9 @@ impl Judge<'_> {
         let shown = self.words.path(&Path { root: other, steps: Vec::new() });
         fail_with(
             line,
-            format!("this gives back a view of {shown}, and a method gives back views of `this` alone"),
+            format!(
+                "this gives back a view of {shown}, and a method gives back views of `this` alone"
+            ),
             "give back a copy, `.clone()`",
         )
     }
@@ -134,7 +150,8 @@ fn stands_in_the_way(path: &Path, how: &How, loan: &Loan, id: usize) -> bool {
         // What was seen through it is elsewhere, and stays.
         How::Change | How::End => {
             loan.path.is_around(path)
-                || path.is_around(&loan.path) && !loan.path.steps[path.steps.len()..].contains(&super::Step::Deref)
+                || path.is_around(&loan.path)
+                    && !loan.path.steps[path.steps.len()..].contains(&super::Step::Deref)
         }
     }
 }

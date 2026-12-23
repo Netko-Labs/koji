@@ -19,7 +19,9 @@ impl Checker<'_> {
                 assigns(&fun.body, this, &mut changes);
                 let mut body = std::mem::take(&mut fun.body);
                 hir::visit(&mut body, &mut |e| match &e.kind {
-                    Kind::BorrowMut(place) | Kind::Move(place) if root(place) == Some(this) => changes = true,
+                    Kind::BorrowMut(place) | Kind::Move(place) if root(place) == Some(this) => {
+                        changes = true
+                    }
                     Kind::Block(block, _) => assigns(block, this, &mut changes),
                     Kind::Closure(closure) => assigns(&closure.body, this, &mut changes),
                     Kind::Call(Callee::Fun(callee), args) => {
@@ -39,7 +41,9 @@ impl Checker<'_> {
         loop {
             let mut again = false;
             for (id, asked) in asks.iter().enumerate() {
-                if !self.out[id].changes_this && asked.iter().any(|callee| self.out[*callee].changes_this) {
+                if !self.out[id].changes_this
+                    && asked.iter().any(|callee| self.out[*callee].changes_this)
+                {
                     self.out[id].changes_this = true;
                     again = true;
                 }
@@ -90,7 +94,9 @@ impl Checker<'_> {
 pub(crate) fn root(place: &Expr) -> Option<LocalId> {
     match &place.kind {
         Kind::Local(id) => Some(*id),
-        Kind::Deref(of) | Kind::Field(of, _) | Kind::Index(of, ..) | Kind::Payload(of, ..) => root(of),
+        Kind::Deref(of) | Kind::Field(of, _) | Kind::Index(of, ..) | Kind::Payload(of, ..) => {
+            root(of)
+        }
         _ => None,
     }
 }

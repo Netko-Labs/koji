@@ -26,9 +26,14 @@ impl Checker<'_> {
             }
             _ => None,
         };
-        let plain = matches!(&sig.ret, Ty::Unit) || matches!(&sig.ret, Ty::Result(ok, _) if **ok == Ty::Unit);
+        let plain = matches!(&sig.ret, Ty::Unit)
+            || matches!(&sig.ret, Ty::Result(ok, _) if **ok == Ty::Unit);
         if !plain || !sig.params.is_empty() {
-            return fail_with(line, "`main` is given nothing and gives nothing back", "write `function main() {`");
+            return fail_with(
+                line,
+                "`main` is given nothing and gives nothing back",
+                "write `function main() {`",
+            );
         }
         Ok(Some(Main { fun, says }))
     }
@@ -55,7 +60,8 @@ impl Checker<'_> {
                     if library && s.export {
                         exports.extend(self.maker(&s.name, &key)?);
                     }
-                    let mut methods: Vec<_> = self.methods.iter().filter(|((of, _), _)| *of == key).collect();
+                    let mut methods: Vec<_> =
+                        self.methods.iter().filter(|((of, _), _)| *of == key).collect();
                     methods.sort();
                     let methods: Vec<_> = methods.into_iter().map(|(_, fun)| fun.clone()).collect();
                     for method in methods {
@@ -66,7 +72,10 @@ impl Checker<'_> {
                         }
                         let fun = self.instance(&decl, Vec::new())?;
                         if library && s.export && decl.ast.export {
-                            exports.push(Export { name: format!("{}_{}", s.name, decl.ast.name), fun });
+                            exports.push(Export {
+                                name: format!("{}_{}", s.name, decl.ast.name),
+                                fun,
+                            });
                         }
                     }
                 }
@@ -79,7 +88,12 @@ impl Checker<'_> {
     /// `PaintOrder_new`, for a class that can start empty.
     fn maker(&mut self, name: &str, key: &str) -> Res<Option<Export>> {
         let main = self.program.main;
-        let own = Ctx { module: main, scopes: vec![HashMap::new()], blocks: vec![Vec::new()], ..Ctx::default() };
+        let own = Ctx {
+            module: main,
+            scopes: vec![HashMap::new()],
+            blocks: vec![Vec::new()],
+            ..Ctx::default()
+        };
         let outside = std::mem::replace(&mut self.f, own);
         let starts = self.empty(&Ty::Named(key.into(), vec![]), 0).is_ok();
         self.f = outside;
@@ -89,7 +103,8 @@ impl Checker<'_> {
         let source = format!("function make(): {name} {{ return new {name}() }}");
         let Some(Item::Function(ast)) = parse(&source)?.pop() else { return Ok(None) };
         let ast = Function { line: self.structs[key].ast.line, ..ast };
-        let decl = FunDecl { key: format!("{key}.new"), module: main, ast, this: None, is_extern: false };
+        let decl =
+            FunDecl { key: format!("{key}.new"), module: main, ast, this: None, is_extern: false };
         let fun = self.instance(&Rc::new(decl), Vec::new())?;
         Ok(Some(Export { name: format!("{name}_new"), fun }))
     }
@@ -148,8 +163,12 @@ impl Checker<'_> {
             Ty::Num(_) | Ty::Bool | Ty::Lanes(..) | Ty::Mask(_) => true,
             Ty::Fixed(of, _) => self.is_c(of),
             Ty::Named(_, args) if args.is_empty() => match self.shape(ty, 0) {
-                Ok(Some(Shape::Struct(fields))) => !fields.is_empty() && fields.iter().all(|(_, ty)| self.is_c(ty)),
-                Ok(Some(Shape::Enum(variants))) => variants.iter().all(|(_, fields)| fields.is_empty()),
+                Ok(Some(Shape::Struct(fields))) => {
+                    !fields.is_empty() && fields.iter().all(|(_, ty)| self.is_c(ty))
+                }
+                Ok(Some(Shape::Enum(variants))) => {
+                    variants.iter().all(|(_, fields)| fields.is_empty())
+                }
                 _ => false,
             },
             _ => false,

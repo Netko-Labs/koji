@@ -15,7 +15,13 @@ impl Checker<'_> {
         self.bind_name(name, Binding::Local(local));
     }
 
-    pub fn bind_pattern(&mut self, pattern: &Pattern, e: Expr, mutable: bool, line: u32) -> Res<()> {
+    pub fn bind_pattern(
+        &mut self,
+        pattern: &Pattern,
+        e: Expr,
+        mutable: bool,
+        line: u32,
+    ) -> Res<()> {
         match pattern {
             Pattern::Name(name) => {
                 let value = if mutable { self.own(e) } else { self.look(e) };
@@ -36,7 +42,8 @@ impl Checker<'_> {
                 }
                 // Values just made are named where they are made.
                 if let Kind::Struct(values) = e.kind {
-                    let values: Vec<_> = values.into_iter().map(|value| self.settle(value)).collect();
+                    let values: Vec<_> =
+                        values.into_iter().map(|value| self.settle(value)).collect();
                     for (part, value) in parts.iter().zip(values) {
                         self.bind_pattern(part, value, mutable, line)?;
                     }
@@ -77,7 +84,13 @@ impl Checker<'_> {
         self.moved(place)
     }
 
-    pub fn bind_item(&mut self, pattern: &Pattern, item: Item, mutable: bool, line: u32) -> Res<()> {
+    pub fn bind_item(
+        &mut self,
+        pattern: &Pattern,
+        item: Item,
+        mutable: bool,
+        line: u32,
+    ) -> Res<()> {
         match (pattern, item) {
             (Pattern::Tuple(parts), Item::Pair(a, b)) => {
                 let [first, second] = parts.as_slice() else {
@@ -86,9 +99,15 @@ impl Checker<'_> {
                 self.bind_item(first, *a, mutable, line)?;
                 self.bind_item(second, *b, mutable, line)
             }
-            (pattern, Item::One(e)) if mutable && e.is_place() && !matches!(e.kind, Kind::Local(_)) => {
+            (pattern, Item::One(e))
+                if mutable && e.is_place() && !matches!(e.kind, Kind::Local(_)) =>
+            {
                 let Pattern::Name(name) = pattern else {
-                    return fail_with(line, "`mut` names one thing to change", "write `for (mut x of xs)`");
+                    return fail_with(
+                        line,
+                        "`mut` names one thing to change",
+                        "write `for (mut x of xs)`",
+                    );
                 };
                 let value = self.borrow_mut(e);
                 self.keep(name, value, false, line);
@@ -129,12 +148,19 @@ impl Checker<'_> {
         got.map(|got| self.find(&got.ty))
     }
 
-    pub fn assert_compare(&mut self, op: &'static str, a: &ast::Expr, b: &ast::Expr, line: u32) -> Res<()> {
+    pub fn assert_compare(
+        &mut self,
+        op: &'static str,
+        a: &ast::Expr,
+        b: &ast::Expr,
+        line: u32,
+    ) -> Res<()> {
         let mut left = self.expr(a, None)?;
         let hint = left.ty.clone();
         let open = matches!(self.find(&hint), Ty::Var(_));
         let right = self.expr(b, if open { None } else { Some(&hint) })?;
-        if matches!(a.kind, ast::ExprKind::Str(_)) && matches!(self.find(&right.ty), Ty::Named(..)) {
+        if matches!(a.kind, ast::ExprKind::Str(_)) && matches!(self.find(&right.ty), Ty::Named(..))
+        {
             left = self.expr(a, Some(&right.ty.clone()))?;
         }
         let (left, right) = (self.hold(left), self.hold(right));

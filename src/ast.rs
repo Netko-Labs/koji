@@ -3,16 +3,42 @@ use crate::types::Ty;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
     /// Each name, and what this file calls it.
-    Import { names: Vec<(String, String)>, from: String, line: u32 },
-    Const { name: String, ty: Option<Ty>, value: Expr, export: bool, line: u32 },
+    Import {
+        names: Vec<(String, String)>,
+        from: String,
+        line: u32,
+    },
+    Const {
+        name: String,
+        ty: Option<Ty>,
+        value: Expr,
+        export: bool,
+        line: u32,
+    },
     Function(Function),
     Struct(Struct),
     /// `type Kind = 'quad' | 'path'`, or variants that carry fields.
-    Union { name: String, variants: Vec<Variant>, export: bool },
-    Alias { name: String, ty: Ty, export: bool },
-    Test { name: String, body: Vec<Stmt>, line: u32 },
+    Union {
+        name: String,
+        variants: Vec<Variant>,
+        export: bool,
+    },
+    Alias {
+        name: String,
+        ty: Ty,
+        export: bool,
+    },
+    Test {
+        name: String,
+        body: Vec<Stmt>,
+        line: u32,
+    },
     /// `extend<T> T[] { ... }`: methods for a type that has no class.
-    Extend { generics: Vec<Generic>, ty: Ty, methods: Vec<Function> },
+    Extend {
+        generics: Vec<Generic>,
+        ty: Ty,
+        methods: Vec<Function>,
+    },
     /// A C function, called by its own name.
     Extern(Function),
 }
@@ -125,8 +151,16 @@ pub enum ExprKind {
     This,
     Array(Vec<Expr>),
     /// `[f(x) for x of xs if ok(x)]`, or the same bare inside `sum(...)`.
-    Comp { value: Box<Expr>, pattern: Pattern, over: Box<Expr>, cond: Option<Box<Expr>> },
-    Object { fields: Vec<(String, Expr)>, rest: Option<Box<Expr>> },
+    Comp {
+        value: Box<Expr>,
+        pattern: Pattern,
+        over: Box<Expr>,
+        cond: Option<Box<Expr>>,
+    },
+    Object {
+        fields: Vec<(String, Expr)>,
+        rest: Option<Box<Expr>>,
+    },
     Field(Box<Expr>, String),
     OptField(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),

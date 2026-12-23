@@ -6,7 +6,7 @@ use super::stmts::Scope;
 use super::{Event, Graph, How, Known, Loan, LoanId, Path, Step, Var, flow, judge};
 use crate::check::{Checked, sees};
 use crate::diag::{Diag, Res};
-use crate::hir::{Callee, Closure, Expr, Fun, Kind, LocalId, Stmt};
+use crate::hir::{Callee, Expr, Fun, Kind, LocalId, Stmt};
 use crate::types::Ty;
 
 pub(super) struct Build<'a> {
@@ -17,7 +17,7 @@ pub(super) struct Build<'a> {
     pub here: usize,
     pub scopes: Vec<Scope>,
     /// What a closure declares. Everything else it uses is from around it.
-    own: Option<HashSet<LocalId>>,
+    pub own: Option<HashSet<LocalId>>,
 }
 
 pub(super) fn function(checked: &Checked, fun: &Fun, trusted: bool) -> Res<()> {
@@ -28,20 +28,26 @@ pub(super) fn function(checked: &Checked, fun: &Fun, trusted: bool) -> Res<()> {
     finish(checked, &b.graph)
 }
 
-fn finish(checked: &Checked, graph: &Graph) -> Res<()> {
+pub(super) fn finish(checked: &Checked, graph: &Graph) -> Res<()> {
     let flow = flow::Flow::of(graph);
     judge::judge(checked, graph, &flow)
 }
 
 impl<'a> Build<'a> {
-    fn new(checked: &'a Checked, fun: &'a Fun, trusted: bool, own: Option<HashSet<LocalId>>) -> Build<'a> {
-        let vars = fun.locals.iter().map(|l| Known { name: l.name.clone(), ty: l.ty.clone() }).collect();
+    pub fn new(
+        checked: &'a Checked,
+        fun: &'a Fun,
+        trusted: bool,
+        own: Option<HashSet<LocalId>>,
+    ) -> Build<'a> {
+        let vars =
+            fun.locals.iter().map(|l| Known { name: l.name.clone(), ty: l.ty.clone() }).collect();
         let mut graph = Graph { vars, ..Graph::default() };
         graph.blocks.push(Default::default());
         Build { checked, fun, trusted, graph, here: 0, scopes: Vec::new(), own }
     }
 
-    fn body(&mut self, params: &[LocalId], body: &[Stmt]) -> Res<()> {
+    pub fn body(&mut self, params: &[LocalId], body: &[Stmt]) -> Res<()> {
         self.scopes.push(Scope::default());
         for id in params {
             self.scopes[0].made.push(*id);
@@ -72,7 +78,7 @@ impl<'a> Build<'a> {
     }
 
     /// Somebody new who has what `from` have.
-    fn holder(&mut self, ty: &Ty, from: Vec<Var>, loan: Option<LoanId>, line: u32) -> Vec<Var> {
+    pub fn holder(&mut self, ty: &Ty, from: Vec<Var>, loan: Option<LoanId>, line: u32) -> Vec<Var> {
         if !sees(ty) {
             return Vec::new();
         }
@@ -85,9 +91,12 @@ impl<'a> Build<'a> {
     pub fn expr(&mut self, e: &Expr) -> Res<Vec<Var>> {
         let line = e.line;
         match &e.kind {
-            Kind::Int(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Str(_) | Kind::Unit | Kind::Zero => {
-                Ok(Vec::new())
-            }
+            Kind::Int(_)
+            | Kind::Float(_)
+            | Kind::Bool(_)
+            | Kind::Str(_)
+            | Kind::Unit
+            | Kind::Zero => Ok(Vec::new()),
             Kind::Copy(of) | Kind::Clone(of) => self.taken(of, How::Look, &e.ty, line),
             Kind::Move(of) => self.taken(of, How::Move, &e.ty, line),
             Kind::Borrow(of) => self.borrow(of, false, &e.ty, line),
@@ -212,62 +221,23 @@ impl<'a> Build<'a> {
         Ok(self.holder(&e.ty, from, None, line))
     }
 
-    /// Checked on its own, and here the looks it takes at what is around it.
-    fn closure(&mut self, closure: &Closure, ty: &Ty, line: u32) -> Res<Vec<Var>> {
-        let mut own: HashSet<LocalId> = closure.params.iter().copied().collect();
-        crate::llvm::declared(&closure.body, &mut own);
-        let around: Vec<Var> = (0..self.fun.locals.len()).filter(|id| !own.contains(id)).collect();
-        let mut inner = Build::new(self.checked, self.fun, self.trusted, Some(own));
-        inner.graph.captured = around;
-        inner.body(&closure.params, &closure.body)?;
-        finish(self.checked, &inner.graph)?;
-
-        let mut from = Vec::new();
-        for (path, mutable) in inner.captures() {
-            let how = if mutable { How::Lend(None) } else { How::Look };
-            self.say(Event::Use { path: path.clone(), how, line });
-            let root = path.root;
-            let loan = self.loan(Loan { path, mutable, line, param: None });
-            from.extend(self.holder(ty, vec![root], Some(loan), line));
-        }
-        Ok(self.holder(ty, from, None, line))
-    }
-
-    /// The places from around it that a closure uses, as far as the first
-    /// element: which one that is, only it knows.
-    fn captures(&self) -> Vec<(Path, bool)> {
-        let Some(own) = &self.own else { return Vec::new() };
-        let mut all: Vec<(Path, bool)> = Vec::new();
-        for event in self.graph.blocks.iter().flat_map(|block| &block.events) {
-            let Event::Use { path, how, .. } = event else { continue };
-            if path.root >= self.fun.locals.len() || own.contains(&path.root) || *how == How::End {
-                continue;
-            }
-            let cut = path.steps.iter().position(|s| *s == Step::Index).unwrap_or(path.steps.len());
-            let path = Path { root: path.root, steps: path.steps[..cut].to_vec() };
-            let changes = *how != How::Look;
-            match all.iter_mut().find(|(known, _)| *known == path) {
-                Some((_, mutable)) => *mutable |= changes,
-                None => all.push((path, changes)),
-            }
-        }
-        all
-    }
-
     fn may_move(&self, path: &Path, line: u32) -> Res<()> {
         if self.trusted {
             return Ok(());
         }
         let named = !self.graph.vars[path.root].name.is_empty();
-        let captured = self.own.as_ref().is_some_and(|own| {
-            path.root < self.fun.locals.len() && !own.contains(&path.root)
-        });
+        let captured = self
+            .own
+            .as_ref()
+            .is_some_and(|own| path.root < self.fun.locals.len() && !own.contains(&path.root));
         let shown = self.describe(path);
         if captured {
             return Err(Diag {
                 module: None,
                 line,
-                message: format!("this function may run many times, and {shown} can be moved only once"),
+                message: format!(
+                    "this function may run many times, and {shown} can be moved only once"
+                ),
                 help: Some("give it a `.clone()`".into()),
             });
         }
@@ -278,8 +248,12 @@ impl<'a> Build<'a> {
         Err(Diag {
             module: None,
             line,
-            message: format!("{shown} is part of something that stays, and moving it would leave a hole"),
-            help: Some("`.clone()` it, or put something in its place: `replace(mut it, other)`".into()),
+            message: format!(
+                "{shown} is part of something that stays, and moving it would leave a hole"
+            ),
+            help: Some(
+                "`.clone()` it, or put something in its place: `replace(mut it, other)`".into(),
+            ),
         })
     }
 }

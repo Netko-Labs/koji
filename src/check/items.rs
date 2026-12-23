@@ -34,7 +34,8 @@ impl Checker<'_> {
         for (key, decl) in self.structs.clone() {
             if decl.ast.generics.is_empty() {
                 let line = decl.ast.line;
-                self.reach(&Ty::Named(key, vec![]), line, &mut vec![]).map_err(|d| d.within(decl.module))?;
+                self.reach(&Ty::Named(key, vec![]), line, &mut vec![])
+                    .map_err(|d| d.within(decl.module))?;
             }
         }
         Ok(())
@@ -116,7 +117,8 @@ impl Checker<'_> {
             Some(this) => format!("{}.{}", this.show(), decl.ast.name),
             None => decl.ast.name.clone(),
         };
-        let symbol = if decl.is_extern { decl.ast.name.clone() } else { format!("kome.{shown}.{fun}") };
+        let symbol =
+            if decl.is_extern { decl.ast.name.clone() } else { format!("kome.{shown}.{fun}") };
         self.out.push(Fun {
             symbol,
             module: decl.module,
@@ -141,7 +143,12 @@ impl Checker<'_> {
             let mut params = Vec::new();
             for p in &decl.ast.params {
                 let ty = s.resolve(&p.ty, decl.ast.line)?;
-                params.push(SigParam { name: p.name.clone(), ty, mode: p.mode, default: p.default.clone() });
+                params.push(SigParam {
+                    name: p.name.clone(),
+                    ty,
+                    mode: p.mode,
+                    default: p.default.clone(),
+                });
             }
             let ret = s.resolve(&decl.ast.ret, decl.ast.line)?;
             let ret = match &decl.ast.throws {
@@ -157,7 +164,9 @@ impl Checker<'_> {
     pub fn param_ty(&mut self, ty: &Ty, mode: Mode) -> Ty {
         match mode {
             Mode::Mut => Ty::MutRef(ty.clone().boxed()),
-            Mode::Borrow if !matches!(ty, Ty::View(_)) && !self.is_copy(ty) => Ty::View(ty.clone().boxed()),
+            Mode::Borrow if !matches!(ty, Ty::View(_)) && !self.is_copy(ty) => {
+                Ty::View(ty.clone().boxed())
+            }
             _ => ty.clone(),
         }
     }
@@ -206,7 +215,11 @@ impl Checker<'_> {
                 if ret != Ty::Unit {
                     return fail_with(
                         line,
-                        format!("`{}` can end without giving back its {}", decl.ast.name, ret.show()),
+                        format!(
+                            "`{}` can end without giving back its {}",
+                            decl.ast.name,
+                            ret.show()
+                        ),
                         "write a `return` on every way out",
                     );
                 }

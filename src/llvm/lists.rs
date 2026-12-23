@@ -160,7 +160,8 @@ impl Gen<'_> {
         let of = Self::element(&args[0].ty);
         let old = self.length_at(&list);
         let some = self.let_(format!("icmp ne i64 {old}, 0"));
-        let (take, none, end) = (self.new_block("take"), self.new_block("none"), self.new_block("end"));
+        let (take, none, end) =
+            (self.new_block("take"), self.new_block("none"), self.new_block("end"));
         self.choose(&some, &take, &none);
         self.start(&take);
         let last = self.let_(format!("add i64 {old}, -1"));
@@ -188,7 +189,9 @@ impl Gen<'_> {
         let fits = self.let_(format!("and i1 {within}, {ordered}"));
         let place = self.source(line);
         self.or_trap(&fits, |g| {
-            g.line(format!("call void @kome.no_slice({place}, i64 {from}, i64 {end}, i64 {length})"));
+            g.line(format!(
+                "call void @kome.no_slice({place}, i64 {from}, i64 {end}, i64 {length})"
+            ));
         });
         let mem = self.mem(&of);
         let data = self.data_at(&list);

@@ -35,7 +35,8 @@ impl Checker<'_> {
                 line,
             };
             let key = format!("test{at}@{module}");
-            let decl = FunDecl { key: key.clone(), module: main, ast, this: None, is_extern: false };
+            let decl =
+                FunDecl { key: key.clone(), module: main, ast, this: None, is_extern: false };
             self.funs.insert(key, Rc::new(decl));
             let name = name.replace('\\', "\\\\").replace('\'', "\\'").replace('\n', "\\n");
             let _ = write!(body, "if (run.starts('{name}')) {{\ntest{at}()\nrun.ends()\n}}\n");
@@ -44,6 +45,12 @@ impl Checker<'_> {
         let Some(Item::Function(ast)) = parse(&body)?.pop() else {
             return fail(0, "the test runner did not parse");
         };
-        Ok(Rc::new(FunDecl { key: format!("main@{module}"), module, ast, this: None, is_extern: false }))
+        Ok(Rc::new(FunDecl {
+            key: format!("main@{module}"),
+            module,
+            ast,
+            this: None,
+            is_extern: false,
+        }))
     }
 }

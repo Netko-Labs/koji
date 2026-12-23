@@ -51,7 +51,9 @@ impl Gen<'_> {
         if !Self::is_float(ty) {
             let sign = if Self::is_signed(ty) { 's' } else { 'u' };
             let (whole, name) = (self.imm_ty(ty), suffix(ty));
-            return self.let_(format!("call {one} @llvm.vector.reduce.{sign}{op}.{name}({whole} {value})"));
+            return self.let_(format!(
+                "call {one} @llvm.vector.reduce.{sign}{op}.{name}({whole} {value})"
+            ));
         }
         let mut n = n.get();
         let mut value = value.to_string();
@@ -61,9 +63,14 @@ impl Gen<'_> {
                 (from..from + half).map(|i| format!("i32 {i}")).collect::<Vec<_>>().join(", ")
             };
             let whole = format!("<{n} x {one}>");
-            let low = self.let_(format!("shufflevector {whole} {value}, {whole} poison, <{half} x i32> <{}>", side(0)));
-            let high =
-                self.let_(format!("shufflevector {whole} {value}, {whole} poison, <{half} x i32> <{}>", side(half)));
+            let low = self.let_(format!(
+                "shufflevector {whole} {value}, {whole} poison, <{half} x i32> <{}>",
+                side(0)
+            ));
+            let high = self.let_(format!(
+                "shufflevector {whole} {value}, {whole} poison, <{half} x i32> <{}>",
+                side(half)
+            ));
             value = self.better(op, &low, &high, &Ty::Lanes(name, crate::types::Size::Is(half)));
             n = half;
         }

@@ -1,6 +1,6 @@
 12.56636 12
 vector! text
-["Kome"]
+['Kome']
 Kome: 14
 Umeshu: 5
 [50, 10, 30] 55 3 [1, 4] 5

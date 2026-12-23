@@ -7,7 +7,8 @@ const LANGUAGE: &str = include_str!("../docs/language.md");
 #[test]
 fn the_readme_sample_compiles() {
     let dir = scratch("readme");
-    let source = include_str!("../README.md").split("```ts\n").nth(1).unwrap().split("```").next().unwrap();
+    let source =
+        include_str!("../README.md").split("```ts\n").nth(1).unwrap().split("```").next().unwrap();
     let file = dir.join("readme.kome");
     std::fs::write(&file, source).unwrap();
     let run = kome(&["check", file.to_str().unwrap()]);

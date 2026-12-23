@@ -68,7 +68,8 @@ impl Gen<'_> {
     fn pick_one(&mut self, test: &Expr, yes: &Expr, no: &Expr) -> String {
         let test = self.imm(test);
         let ty = self.imm_ty(&yes.ty);
-        let (then, other, end) = (self.new_block("then"), self.new_block("else"), self.new_block("end"));
+        let (then, other, end) =
+            (self.new_block("then"), self.new_block("else"), self.new_block("end"));
         self.choose(&test, &then, &other);
         let mut ways = Vec::new();
         for (block, side) in [(&then, yes), (&other, no)] {
@@ -96,10 +97,14 @@ impl Gen<'_> {
 
     pub fn every_lane(&mut self, ty: &Ty, value: &str) -> String {
         let (whole, of) = (self.imm_ty(ty), self.imm_ty(&Self::element(ty)));
-        let (Ty::Lanes(_, n) | Ty::Mask(n)) = ty else { unreachable!("only lanes repeat in a register") };
+        let (Ty::Lanes(_, n) | Ty::Mask(n)) = ty else {
+            unreachable!("only lanes repeat in a register")
+        };
         let first = self.let_(format!("insertelement {whole} poison, {of} {value}, i64 0"));
         let n = n.get();
-        self.let_(format!("shufflevector {whole} {first}, {whole} poison, <{n} x i32> zeroinitializer"))
+        self.let_(format!(
+            "shufflevector {whole} {first}, {whole} poison, <{n} x i32> zeroinitializer"
+        ))
     }
 }
 

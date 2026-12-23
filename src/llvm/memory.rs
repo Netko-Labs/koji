@@ -73,7 +73,8 @@ impl Gen<'_> {
 
     /// Two ways to go on, meeting again after.
     pub fn either(&mut self, test: &str, yes: impl FnOnce(&mut Self), no: impl FnOnce(&mut Self)) {
-        let (then, other, end) = (self.new_block("then"), self.new_block("else"), self.new_block("end"));
+        let (then, other, end) =
+            (self.new_block("then"), self.new_block("else"), self.new_block("end"));
         self.choose(test, &then, &other);
         self.start(&then);
         self.deeper(yes);
@@ -100,7 +101,8 @@ impl Gen<'_> {
             let size = self.layout(&element).0.max(1);
             let data = self.let_(format!("call ptr @kome.room(i64 {}, i64 {size})", items.len()));
             for (at, item) in items.iter().enumerate() {
-                let place = self.let_(format!("getelementptr inbounds {mem}, ptr {data}, i64 {at}"));
+                let place =
+                    self.let_(format!("getelementptr inbounds {mem}, ptr {data}, i64 {at}"));
                 self.into(item, &place);
             }
             let length = items.len().to_string();
@@ -127,7 +129,8 @@ impl Gen<'_> {
 
     /// A loop from 0, for what the generator writes itself.
     pub fn counted(&mut self, count: &str, body: impl FnOnce(&mut Self, &str)) {
-        let (top, inside, end) = (self.new_block("loop"), self.new_block("do"), self.new_block("end"));
+        let (top, inside, end) =
+            (self.new_block("loop"), self.new_block("do"), self.new_block("end"));
         let from = self.f.here.clone();
         self.jump(&top);
         self.start(&top);

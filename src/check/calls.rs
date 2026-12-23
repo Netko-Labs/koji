@@ -49,7 +49,9 @@ impl Checker<'_> {
                 }
                 self.method_call(whole, on, name, args, want, line)
             }
-            ExprKind::OptField(on, name) => self.opt(on, line, |s, it| s.method(it, name, args, None, line)),
+            ExprKind::OptField(on, name) => {
+                self.opt(on, line, |s, it| s.method(it, name, args, None, line))
+            }
             _ => fail_with(line, "this is not a function", "give the function a name first"),
         }
     }
@@ -92,7 +94,9 @@ impl Checker<'_> {
         }
         let key = self.lookup(name);
         let test = format!("{name}@{}", self.f.module);
-        if let Some(decl) = key.as_ref().and_then(|key| self.funs.get(key)).or_else(|| self.funs.get(&test)) {
+        if let Some(decl) =
+            key.as_ref().and_then(|key| self.funs.get(key)).or_else(|| self.funs.get(&test))
+        {
             let decl = decl.clone();
             return self.signed_call(&decl, None, args, want, line);
         }
@@ -108,14 +112,21 @@ impl Checker<'_> {
         if let Some((union, at)) = self.find_variant(name, want) {
             return self.variant(&union, at, args, line);
         }
-        if key.as_ref().is_some_and(|key| self.structs.contains_key(key) || self.aliases.contains_key(key)) {
+        if key
+            .as_ref()
+            .is_some_and(|key| self.structs.contains_key(key) || self.aliases.contains_key(key))
+        {
             let ty = self.with_open_args(name, line)?;
             if let [Arg { name: None, value }] = args
                 && let ExprKind::Object { fields, rest } = &value.kind
             {
                 return self.object(fields, rest.as_deref(), Some(&ty), line);
             }
-            return fail_with(line, format!("{name} takes its fields"), format!("write `{name}({{ ... }})`"));
+            return fail_with(
+                line,
+                format!("{name} takes its fields"),
+                format!("write `{name}({{ ... }})`"),
+            );
         }
         if LOOPED.contains(&name) {
             return self.collect(whole, want, line);
@@ -174,7 +185,8 @@ impl Checker<'_> {
         let stores = self.program.modules[decl.module].path.starts_with("std/");
         for (i, param) in sig.params.iter().enumerate() {
             let by_name = args.iter().find(|arg| arg.name.as_ref() == Some(&param.name));
-            let value = args.get(i).filter(|arg| arg.name.is_none()).or(by_name).map(|arg| &arg.value);
+            let value =
+                args.get(i).filter(|arg| arg.name.is_none()).or(by_name).map(|arg| &arg.value);
             given.push(match (value, &param.default) {
                 (Some(value), _) => {
                     if let Ty::Fn(params, ret) = self.find(&param.ty) {

@@ -134,7 +134,8 @@ impl Parser {
 
     pub(super) fn arrow(&mut self) -> Res<Expr> {
         let line = self.line();
-        let params = if self.eat("(") { self.list(")", Self::pattern)? } else { vec![self.pattern()?] };
+        let params =
+            if self.eat("(") { self.list(")", Self::pattern)? } else { vec![self.pattern()?] };
         self.need("=>")?;
         Ok(at(line, ExprKind::Arrow(params, self.arrow_body()?)))
     }

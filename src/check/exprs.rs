@@ -130,7 +130,10 @@ impl Checker<'_> {
             Ty::Option(_) => SOME,
             Ty::Result(..) => OK,
             ty => {
-                return fail(line, format!("this is {}, and never null: `??` does nothing", ty.show()));
+                return fail(
+                    line,
+                    format!("this is {}, and never null: `??` does nothing", ty.show()),
+                );
             }
         };
         let owned = !held.is_place() || matches!(held.kind, Kind::Temp(_));
@@ -149,7 +152,8 @@ impl Checker<'_> {
             let ty = there.ty.clone();
             return Ok(Expr::new(Kind::If(test.boxed(), there.boxed(), other.boxed()), ty, line));
         }
-        let there = if owned && !matches!(there.kind, Kind::Deref(_)) { self.moved(there) } else { there };
+        let there =
+            if owned && !matches!(there.kind, Kind::Deref(_)) { self.moved(there) } else { there };
         let there = self.enclosed(|s| s.coerce(there, &ty))?;
         let other = self.enclosed(|s| s.coerce(other, &ty))?;
         Ok(Expr::new(Kind::If(test.boxed(), there.boxed(), other.boxed()), ty, line))
@@ -178,7 +182,11 @@ impl Checker<'_> {
         let got = self.look(got);
         if got.ty == Ty::Unit {
             let nothing = Expr::new(Kind::Unit, Ty::Unit, line);
-            return Ok(Expr::new(Kind::If(test.boxed(), got.boxed(), nothing.boxed()), Ty::Unit, line));
+            return Ok(Expr::new(
+                Kind::If(test.boxed(), got.boxed(), nothing.boxed()),
+                Ty::Unit,
+                line,
+            ));
         }
         let (some, ty) = match self.find(&got.ty) {
             ty @ Ty::Option(_) => (got, ty),

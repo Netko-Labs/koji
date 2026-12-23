@@ -17,7 +17,9 @@ impl Gen<'_> {
             }
             Glue::Clone(ty) => {
                 self.clone_parts(ty, "%to", "%from");
-                format!("define internal void @clone.{id}(ptr noalias %to, ptr noalias readonly %from)")
+                format!(
+                    "define internal void @clone.{id}(ptr noalias %to, ptr noalias readonly %from)"
+                )
             }
         };
         self.line("ret void");
@@ -69,12 +71,14 @@ impl Gen<'_> {
                     }
                 }
             }
-            Some(Shape::Enum(variants)) => self.each_variant(ty, at, &variants, |g, variant, i, field| {
-                if g.needs_drop(field) {
-                    let place = g.payload(ty, at, variant, i);
-                    g.drop_value(&place, field);
-                }
-            }),
+            Some(Shape::Enum(variants)) => {
+                self.each_variant(ty, at, &variants, |g, variant, i, field| {
+                    if g.needs_drop(field) {
+                        let place = g.payload(ty, at, variant, i);
+                        g.drop_value(&place, field);
+                    }
+                })
+            }
             None => {}
         }
     }
@@ -137,7 +141,8 @@ impl Gen<'_> {
                 self.copy_mem(to, from, ty);
                 self.each_variant(ty, from, &variants, |g, variant, i, field| {
                     if g.needs_drop(field) {
-                        let (new, old) = (g.payload(ty, to, variant, i), g.payload(ty, from, variant, i));
+                        let (new, old) =
+                            (g.payload(ty, to, variant, i), g.payload(ty, from, variant, i));
                         g.clone_value(&new, &old, field);
                     }
                 });

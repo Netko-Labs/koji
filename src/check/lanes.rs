@@ -43,7 +43,10 @@ impl Checker<'_> {
         };
         let (Ty::Lanes(_, m) | Ty::Mask(m)) = &ty else { return self.mismatch(&ty, &a.ty, line) };
         if *m != n {
-            return fail(line, format!("the condition has {} lanes and this has {}", n.show(), m.show()));
+            return fail(
+                line,
+                format!("the condition has {} lanes and this has {}", n.show(), m.show()),
+            );
         }
         let (a, b) = (self.coerce(a, &ty)?, self.coerce(b, &ty)?);
         let mask = self.own(mask);
@@ -86,7 +89,13 @@ impl Checker<'_> {
     }
 
     /// `boxes[3] = box`, a field at a time.
-    pub fn assign_row(&mut self, on: &ast::Expr, at: &ast::Expr, value: Expr, line: u32) -> Res<()> {
+    pub fn assign_row(
+        &mut self,
+        on: &ast::Expr,
+        at: &ast::Expr,
+        value: Expr,
+        line: u32,
+    ) -> Res<()> {
         let place = self.expr(on, None)?;
         self.check_mutable(&place)?;
         let Ty::Soa(row, _) = self.find(&place.ty) else {
@@ -150,7 +159,8 @@ impl Checker<'_> {
             for held in &rows {
                 let of = self.shape(row, line)?;
                 let Some(Shape::Struct(fields)) = of else { continue };
-                let cell = Expr::new(Kind::Field(held.clone().boxed(), i), fields[i].1.clone(), line);
+                let cell =
+                    Expr::new(Kind::Field(held.clone().boxed(), i), fields[i].1.clone(), line);
                 cells.push(self.moved(cell));
             }
             parts.push(Expr::new(Kind::List(cells), column, line));

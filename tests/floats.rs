@@ -39,7 +39,8 @@ fn seeds() -> impl Iterator<Item = u64> {
 }
 
 fn digits(text: &str) -> usize {
-    let digits: String = text.split('e').next().unwrap().chars().filter(char::is_ascii_digit).collect();
+    let digits: String =
+        text.split('e').next().unwrap().chars().filter(char::is_ascii_digit).collect();
     digits.trim_matches('0').len()
 }
 
@@ -89,11 +90,24 @@ fn text_reads_as_the_nearest_float() {
         }
         let y = f32::from_bits(seed as u32);
         if y.is_finite() {
-            list.push(format!("{:.40e}", (f64::from(y) + f64::from(f32::from_bits(seed as u32 + 1))) / 2.0));
+            list.push(format!(
+                "{:.40e}",
+                (f64::from(y) + f64::from(f32::from_bits(seed as u32 + 1))) / 2.0
+            ));
         }
     }
     list.retain(|text| !text.contains("inf") && !text.contains("NaN"));
-    for text in ["0", "-0", "1e400", "-1e400", "1e-400", "4.9e-324", "2.4703282292062327e-324", "1e23", "9007199254740993"] {
+    for text in [
+        "0",
+        "-0",
+        "1e400",
+        "-1e400",
+        "1e-400",
+        "4.9e-324",
+        "2.4703282292062327e-324",
+        "1e23",
+        "9007199254740993",
+    ] {
         list.push(text.into());
     }
     let file = std::env::temp_dir().join(format!("kome-floats-{}", std::process::id()));
@@ -102,7 +116,11 @@ fn text_reads_as_the_nearest_float() {
     std::fs::remove_file(file).unwrap();
     assert_eq!(out.lines().count(), list.len());
     for (line, text) in out.lines().zip(&list) {
-        let want = format!("{} {}", text.parse::<f64>().unwrap().to_bits(), text.parse::<f32>().unwrap().to_bits());
+        let want = format!(
+            "{} {}",
+            text.parse::<f64>().unwrap().to_bits(),
+            text.parse::<f32>().unwrap().to_bits()
+        );
         assert_eq!(line, want, "{text}");
     }
 }

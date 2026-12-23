@@ -16,7 +16,10 @@ impl Gen<'_> {
 
     fn constant(&mut self, e: &Expr) -> String {
         let each = |g: &mut Self, items: &[Expr]| {
-            let parts: Vec<_> = items.iter().map(|item| format!("{} {}", g.mem(&item.ty), g.constant(item))).collect();
+            let parts: Vec<_> = items
+                .iter()
+                .map(|item| format!("{} {}", g.mem(&item.ty), g.constant(item)))
+                .collect();
             parts.join(", ")
         };
         match &e.kind {

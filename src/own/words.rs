@@ -54,7 +54,14 @@ impl Words<'_> {
         format!("`{out}`")
     }
 
-    pub fn conflict(&self, path: &Path, how: &How, loan: &Loan, line: u32, later: Option<u32>) -> Diag {
+    pub fn conflict(
+        &self,
+        path: &Path,
+        how: &How,
+        loan: &Loan,
+        line: u32,
+        later: Option<u32>,
+    ) -> Diag {
         let (shown, lent) = (self.path(path), self.path(&loan.path));
         let does = if loan.mutable { "may change" } else { "looks at" };
         let message = match how {
@@ -66,7 +73,9 @@ impl Words<'_> {
             How::Change | How::Lend(_) if loan.mutable => {
                 format!("{shown} is changed here from two sides at once")
             }
-            How::Change | How::Lend(_) => format!("{shown} changes here while something still looks at it"),
+            How::Change | How::Lend(_) => {
+                format!("{shown} changes here while something still looks at it")
+            }
             How::Move => format!("{shown} is moved here while something still looks at it"),
         };
         if *how == How::End {
@@ -77,9 +86,12 @@ impl Words<'_> {
             };
             return Diag { module: None, line, message, help: Some(help.into()) };
         }
-        let since = if loan.line == line { "this line".to_string() } else { format!("line {}", loan.line) };
+        let since =
+            if loan.line == line { "this line".to_string() } else { format!("line {}", loan.line) };
         let until = match later {
-            Some(later) if later != loan.line && later != line => format!(", and line {later} still needs that"),
+            Some(later) if later != loan.line && later != line => {
+                format!(", and line {later} still needs that")
+            }
             _ => String::new(),
         };
         let help = format!("{since} {does} {lent}{until}: do one after the other, or `.clone()`");
@@ -103,7 +115,9 @@ pub(super) fn no_kept_views(checked: &Checked, fun: &Fun) -> Res<()> {
 
 fn keeps(checked: &Checked, ty: &Ty) -> Option<Ty> {
     match ty {
-        Ty::View(of) | Ty::MutRef(of) => keeps(checked, of).or_else(|| sees(of).then(|| ty.clone())),
+        Ty::View(of) | Ty::MutRef(of) => {
+            keeps(checked, of).or_else(|| sees(of).then(|| ty.clone()))
+        }
         Ty::Array(of) | Ty::Fixed(of, _) | Ty::Soa(of, _) if sees(of) => Some(ty.clone()),
         Ty::Array(of) | Ty::Fixed(of, _) => keeps(checked, of),
         Ty::Named(_, args) if args.iter().any(|arg| sees(arg)) => Some(ty.clone()),

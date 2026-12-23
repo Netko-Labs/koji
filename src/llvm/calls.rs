@@ -35,7 +35,8 @@ impl Gen<'_> {
         }
         // Handing over where something is, and not a copy, is only right when
         // the call changes nothing it could be part of.
-        let changes = args.iter().any(|arg| matches!(arg.ty, Ty::MutRef(_) | Ty::Closure(_)) || runs(arg));
+        let changes =
+            args.iter().any(|arg| matches!(arg.ty, Ty::MutRef(_) | Ty::Closure(_)) || runs(arg));
         for arg in args {
             let ty = &arg.ty;
             if self.is_imm(ty) {
@@ -134,7 +135,11 @@ impl Gen<'_> {
 /// Whether working this out may change something.
 fn runs(e: &Expr) -> bool {
     match &e.kind {
-        Kind::Call(..) | Kind::CallClosure(..) | Kind::Block(..) | Kind::BorrowMut(_) | Kind::Move(_) => true,
+        Kind::Call(..)
+        | Kind::CallClosure(..)
+        | Kind::Block(..)
+        | Kind::BorrowMut(_)
+        | Kind::Move(_) => true,
         _ => e.clone().parts().into_iter().any(|part| runs(part)),
     }
 }

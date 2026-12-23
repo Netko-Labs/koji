@@ -1,9 +1,9 @@
 //! What can be walked by number: lists, ranges, and pairs of them.
 
+use super::Checker;
 use super::iter::{Item, Source, is_chain};
 use super::shapes::fixed_len;
 use super::unify::VarKind;
-use super::Checker;
 use crate::ast::{self, ExprKind};
 use crate::diag::{Res, fail};
 use crate::hir::{Expr, Kind, Label, Stmt};
@@ -11,8 +11,15 @@ use crate::types::Ty;
 
 pub(crate) enum Rand {
     /// A place that stays, its length, and whether its items leave it.
-    Of { place: Expr, len: Expr, moves: bool },
-    Range { from: Expr, len: Expr },
+    Of {
+        place: Expr,
+        len: Expr,
+        moves: bool,
+    },
+    Range {
+        from: Expr,
+        len: Expr,
+    },
     Entries(Box<Rand>),
     Zip(Box<Rand>, Box<Rand>, Expr),
     Reversed(Box<Rand>),
@@ -44,7 +51,9 @@ impl<'a> Checker<'a> {
                 let values: Vec<_> = args.iter().map(|arg| &arg.value).collect();
                 let name = match &callee.kind {
                     ExprKind::Name(name) if self.find_name(name).is_none() => name.as_str(),
-                    ExprKind::Field(on, name) if name == "entries" && args.is_empty() && !is_chain(on) => {
+                    ExprKind::Field(on, name)
+                        if name == "entries" && args.is_empty() && !is_chain(on) =>
+                    {
                         if !matches!(self.peek(on)?, Ty::Named(..)) {
                             let of = self.rand(on, mutable)?;
                             return Ok(Source::Rand(Rand::Entries(Box::new(of))));
@@ -80,7 +89,9 @@ impl<'a> Checker<'a> {
         let moves = matches!(over.kind, ExprKind::Move(_));
         let held = self.expr(over, None)?;
         let ty = self.known(&held.ty, line)?;
-        if fixed_len(&ty).is_none() && !matches!(ty, Ty::Array(_) | Ty::Soa(..)) || matches!(ty, Ty::Mask(_)) {
+        if fixed_len(&ty).is_none() && !matches!(ty, Ty::Array(_) | Ty::Soa(..))
+            || matches!(ty, Ty::Mask(_))
+        {
             return Ok(Source::Other(held));
         }
         let place = if mutable {
@@ -156,7 +167,10 @@ impl<'a> Checker<'a> {
         let low = self.hold(low);
         let high = self.coerce(high, &ty)?;
         let high = self.hold(high);
-        let kind = Kind::Op(if inclusive { "spanTo" } else { "span" }, vec![self.own(low.clone()), self.own(high)]);
+        let kind = Kind::Op(
+            if inclusive { "spanTo" } else { "span" },
+            vec![self.own(low.clone()), self.own(high)],
+        );
         let len = self.hold(Expr::new(kind, Ty::Num("usize"), line));
         Ok(Rand::Range { from: low, len })
     }
@@ -192,7 +206,12 @@ impl<'a> Checker<'a> {
                 Item::Pair(Box::new(a), Box::new(b))
             }
             Rand::Reversed(of) => {
-                let last = self.raw_op("raw-", of.len(), Expr::new(Kind::Int(1), Ty::Num("usize"), line), line);
+                let last = self.raw_op(
+                    "raw-",
+                    of.len(),
+                    Expr::new(Kind::Int(1), Ty::Num("usize"), line),
+                    line,
+                );
                 let at = self.raw_op("raw-", last, at, line);
                 let at = self.hold(at);
                 self.item(of, at, line)
@@ -214,7 +233,8 @@ impl<'a> Checker<'a> {
         let at = self.own(place.clone());
         let len = self.own(rand.len());
         let (body, ()) = self.block(|s| {
-            let more = Expr::new(Kind::Binary("<", at.clone().boxed(), len.boxed()), Ty::Bool, line);
+            let more =
+                Expr::new(Kind::Binary("<", at.clone().boxed(), len.boxed()), Ty::Bool, line);
             s.emit(Stmt::If(more, Vec::new(), vec![Stmt::Break(label)]));
             let item = s.item(&rand, at.clone(), line);
             sink(s, item)

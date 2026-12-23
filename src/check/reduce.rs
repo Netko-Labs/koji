@@ -134,7 +134,8 @@ impl Checker<'_> {
             let (it, best) = (s.hold(it), s.local_place(best, line));
             let op = if name == "min" { "<" } else { ">" };
             let better = s.compare(op, it.clone(), best.clone(), line)?;
-            let (has, yes) = (s.local_place(has, line), Expr::new(Kind::Bool(true), Ty::Bool, line));
+            let (has, yes) =
+                (s.local_place(has, line), Expr::new(Kind::Bool(true), Ty::Bool, line));
             let had = s.own(has.clone());
             let first = Expr::new(Kind::Unary("!", had.boxed()), Ty::Bool, line);
             let take = super::ops::both("||", first, better, line);
@@ -146,7 +147,11 @@ impl Checker<'_> {
                 return Ok(());
             }
             let new = s.moved(it);
-            s.emit(Stmt::If(take, vec![Stmt::Assign(best, new), Stmt::Assign(has, yes)], Vec::new()));
+            s.emit(Stmt::If(
+                take,
+                vec![Stmt::Assign(best, new), Stmt::Assign(has, yes)],
+                Vec::new(),
+            ));
             Ok(())
         })?;
         let option = Ty::Option(ty.boxed());
@@ -159,7 +164,14 @@ impl Checker<'_> {
     }
 
     /// `xs.some(f)` and the like, with `f` written into the loop.
-    pub fn ask(&mut self, on: &ast::Expr, name: &str, args: &[Arg], want: Option<&Ty>, line: u32) -> Res<Expr> {
+    pub fn ask(
+        &mut self,
+        on: &ast::Expr,
+        name: &str,
+        args: &[Arg],
+        want: Option<&Ty>,
+        line: u32,
+    ) -> Res<Expr> {
         let label = self.label();
         let Some(f) = args.first().map(|arg| &arg.value) else {
             return fail(line, format!("`{name}` takes a function"));
@@ -214,7 +226,10 @@ impl Checker<'_> {
         let found = self.start(Expr::new(Kind::Zero, option.clone(), line));
         let entries = ast::Expr {
             kind: ExprKind::Call(
-                Box::new(ast::Expr { kind: ExprKind::Field(Box::new(on.clone()), "entries".into()), line }),
+                Box::new(ast::Expr {
+                    kind: ExprKind::Field(Box::new(on.clone()), "entries".into()),
+                    line,
+                }),
                 Vec::new(),
             ),
             line,
@@ -234,7 +249,8 @@ impl Checker<'_> {
                 None => it,
             };
             // What is found is seen where it is, not copied.
-            let value = if s.is_copy(&value.ty) || !lasts(&value) { s.own(value) } else { s.look(value) };
+            let value =
+                if s.is_copy(&value.ty) || !lasts(&value) { s.own(value) } else { s.look(value) };
             s.expect(&value.ty, &of, line)?;
             let some = Expr::new(Kind::Variant(SOME, vec![value]), option.clone(), line);
             let place = s.local_place(found, line);

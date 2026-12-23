@@ -2,7 +2,7 @@
 //! function it goes to.
 
 use super::Checker;
-use super::builtins::range;
+use super::convert::range;
 use super::unify::VarKind;
 use crate::diag::{Diag, Res, fail, fail_with};
 use crate::hir::{self, Block, Callee, Expr, Kind, LocalId, Stmt};
@@ -73,7 +73,9 @@ impl Checker<'_> {
                 }
                 _ => Kind::Int(n),
             },
-            Kind::Clone(of) | Kind::Move(of) | Kind::Copy(of) if self.is_copy(&of.ty) => Kind::Copy(of),
+            Kind::Clone(of) | Kind::Move(of) | Kind::Copy(of) if self.is_copy(&of.ty) => {
+                Kind::Copy(of)
+            }
             Kind::Convert(of) if of.ty == e.ty => return self.replace(e, *of),
             Kind::Derived(what, ty, args) => {
                 let ty = self.close(&ty, line)?;
@@ -148,7 +150,11 @@ impl Checker<'_> {
                 );
             }
         };
-        if fits { Ok(()) } else { fail(line, format!("{} is not {bound}, and this asks for it", ty.show())) }
+        if fits {
+            Ok(())
+        } else {
+            fail(line, format!("{} is not {bound}, and this asks for it", ty.show()))
+        }
     }
 }
 

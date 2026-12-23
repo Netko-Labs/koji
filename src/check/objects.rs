@@ -52,7 +52,8 @@ impl Checker<'_> {
             }
             _ => (Vec::new(), self.f.module),
         };
-        let parts = self.parts(&ty.show(), &fields, &defaults, module, given, rest.as_ref(), line)?;
+        let parts =
+            self.parts(&ty.show(), &fields, &defaults, module, given, rest.as_ref(), line)?;
         Ok(Expr::new(Kind::Struct(parts), ty, line))
     }
 
@@ -67,13 +68,16 @@ impl Checker<'_> {
         rest: Option<&Expr>,
         line: u32,
     ) -> Res<Vec<Expr>> {
-        if let Some((name, value)) = given.iter().find(|(name, _)| fields.iter().all(|(f, _)| f != name)) {
+        if let Some((name, value)) =
+            given.iter().find(|(name, _)| fields.iter().all(|(f, _)| f != name))
+        {
             return fail(value.line, format!("{shown} has no field `{name}`"));
         }
         let mut parts = Vec::new();
         for (at, (name, ty)) in fields.iter().enumerate() {
             let value = given.iter().find(|(given, _)| given == name).map(|(_, value)| value);
-            let default = defaults.iter().find(|f| f.name == *name).and_then(|f| f.default.as_ref());
+            let default =
+                defaults.iter().find(|f| f.name == *name).and_then(|f| f.default.as_ref());
             parts.push(match (value, rest, default) {
                 (Some(value), ..) => self.value(value, ty)?,
                 (None, Some(rest), _) => {
@@ -127,7 +131,8 @@ impl Checker<'_> {
             (Ty::Named(key, args), Some(Shape::Struct(fields))) => {
                 let decl = self.structs[key].clone();
                 let names = decl.ast.generics.iter().map(|(name, _)| name.clone());
-                let subst: std::collections::HashMap<_, _> = names.zip(args.iter().cloned()).collect();
+                let subst: std::collections::HashMap<_, _> =
+                    names.zip(args.iter().cloned()).collect();
                 let mut parts = Vec::new();
                 for ((name, field), given) in fields.iter().zip(&decl.ast.fields) {
                     parts.push(match &given.default {
@@ -184,9 +189,21 @@ impl Checker<'_> {
             [] => Vec::new(),
             [ast::Arg { name: None, value }] => match &value.kind {
                 ExprKind::Object { fields, rest: None } => fields.clone(),
-                _ => return fail_with(line, format!("{name} takes its fields"), format!("write `{name}({{ ... }})`")),
+                _ => {
+                    return fail_with(
+                        line,
+                        format!("{name} takes its fields"),
+                        format!("write `{name}({{ ... }})`"),
+                    );
+                }
             },
-            _ => return fail_with(line, format!("{name} takes its fields"), format!("write `{name}({{ ... }})`")),
+            _ => {
+                return fail_with(
+                    line,
+                    format!("{name} takes its fields"),
+                    format!("write `{name}({{ ... }})`"),
+                );
+            }
         };
         let defaults = &decl.variants[at].fields;
         let parts = self.parts(name, fields, defaults, decl.module, &given, None, line)?;

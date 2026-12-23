@@ -41,7 +41,12 @@ impl Build<'_> {
         }
     }
 
-    fn scoped(&mut self, body: &[Stmt], label: Option<(Label, usize, usize)>, line: u32) -> Res<()> {
+    fn scoped(
+        &mut self,
+        body: &[Stmt],
+        label: Option<(Label, usize, usize)>,
+        line: u32,
+    ) -> Res<()> {
         self.scopes.push(Scope { made: Vec::new(), label });
         self.stmts(body)?;
         self.close(line);

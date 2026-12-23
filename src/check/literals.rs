@@ -10,8 +10,13 @@ use crate::types::{Size, Ty, is_float};
 /// `1_000`, `0xff`, `0b101`.
 pub(crate) fn int(text: &str) -> Option<i128> {
     let text = text.replace('_', "");
-    let radix = |prefix: &str, base| text.strip_prefix(prefix).map(|digits| i128::from_str_radix(digits, base).ok());
-    radix("0x", 16).or_else(|| radix("0b", 2)).or_else(|| radix("0o", 8)).unwrap_or_else(|| text.parse().ok())
+    let radix = |prefix: &str, base| {
+        text.strip_prefix(prefix).map(|digits| i128::from_str_radix(digits, base).ok())
+    };
+    radix("0x", 16)
+        .or_else(|| radix("0b", 2))
+        .or_else(|| radix("0o", 8))
+        .unwrap_or_else(|| text.parse().ok())
 }
 
 pub(crate) enum Piece {
@@ -26,7 +31,9 @@ impl Checker<'_> {
             Some(Ty::Option(of) | Ty::View(of)) => self.number_ty(Some(&of), kind),
             Some(Ty::Num(name)) if kind == VarKind::Int || is_float(name) => Ty::Num(name),
             Some(Ty::Lanes(name, _)) if kind == VarKind::Int || is_float(name) => Ty::Num(name),
-            Some(Ty::Var(id)) if self.vars[id].kind == VarKind::Float || self.vars[id].kind == kind => {
+            Some(Ty::Var(id))
+                if self.vars[id].kind == VarKind::Float || self.vars[id].kind == kind =>
+            {
                 Ty::Var(id)
             }
             _ => self.var(kind),

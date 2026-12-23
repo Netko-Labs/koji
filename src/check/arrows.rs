@@ -11,13 +11,22 @@ use crate::types::Ty;
 
 impl Checker<'_> {
     /// `f(items)`, with the body of `f` written right here.
-    pub fn inline(&mut self, f: &ast::Expr, items: Vec<Item>, want: Option<&Ty>, line: u32) -> Res<Expr> {
+    pub fn inline(
+        &mut self,
+        f: &ast::Expr,
+        items: Vec<Item>,
+        want: Option<&Ty>,
+        line: u32,
+    ) -> Res<Expr> {
         let f = self.as_arrow(f, items.len())?;
         let ExprKind::Arrow(params, body) = &f.kind else {
             return fail_with(f.line, "this takes a function", "write `x => ...`");
         };
         if params.len() > items.len() {
-            return fail(f.line, format!("this hands its function {}, not {}", items.len(), params.len()));
+            return fail(
+                f.line,
+                format!("this hands its function {}, not {}", items.len(), params.len()),
+            );
         }
         self.f.scopes.push(Default::default());
         let loops = std::mem::take(&mut self.f.loops);
@@ -95,7 +104,10 @@ impl Checker<'_> {
             return fail_with(line, "this takes a function", "write `x => ...`");
         };
         if names.len() > params.len() {
-            return fail(line, format!("this function is given {}, not {}", params.len(), names.len()));
+            return fail(
+                line,
+                format!("this function is given {}, not {}", params.len(), names.len()),
+            );
         }
         let loops = std::mem::take(&mut self.f.loops);
         self.f.goals.push(Goal::Fun { ret: ret.clone(), throws: None });
@@ -135,7 +147,10 @@ impl Checker<'_> {
                     }
                     if !super::items::leaves(body) {
                         if s.find(ret) != Ty::Unit {
-                            return fail(line, "this function can end without giving anything back");
+                            return fail(
+                                line,
+                                "this function can end without giving anything back",
+                            );
                         }
                         s.emit(Stmt::Return(None));
                     }

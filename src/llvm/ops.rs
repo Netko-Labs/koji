@@ -6,8 +6,8 @@ use crate::hir::{Expr, Kind};
 use crate::types::{Ty, bits};
 
 const MATH: &[&str] = &[
-    "sqrt", "floor", "ceil", "round", "trunc", "sin", "cos", "tan", "asin", "acos", "atan", "exp", "log",
-    "log2", "log10", "pow", "atan2", "copysign",
+    "sqrt", "floor", "ceil", "round", "trunc", "sin", "cos", "tan", "asin", "acos", "atan", "exp",
+    "log", "log2", "log10", "pow", "atan2", "copysign",
 ];
 
 impl Gen<'_> {
@@ -60,7 +60,10 @@ impl Gen<'_> {
             "abs" => self.size_of(a, &ty, e.line),
             "rotateLeft" => {
                 let name = suffix(&ty);
-                self.let_(format!("call {whole} @llvm.fshl.{name}({whole} {a}, {whole} {a}, {whole} {})", values[1]))
+                self.let_(format!(
+                    "call {whole} @llvm.fshl.{name}({whole} {a}, {whole} {a}, {whole} {})",
+                    values[1]
+                ))
             }
             "bits" => {
                 let to = self.imm_ty(&e.ty);
@@ -129,7 +132,9 @@ impl Gen<'_> {
         if let Ty::Num(number) = ty {
             let least = -(1i128 << (bits(number) - 1));
             let fits = self.let_(format!("icmp ne {whole} {value}, {least}"));
-            self.or_trap(&fits, |g| g.trap(&format!("the size of this does not fit in {number}"), line));
+            self.or_trap(&fits, |g| {
+                g.trap(&format!("the size of this does not fit in {number}"), line)
+            });
         }
         self.let_(format!("call {whole} @llvm.abs.{name}({whole} {value}, i1 false)"))
     }

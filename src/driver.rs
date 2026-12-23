@@ -6,8 +6,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::check::{self, Checked};
-use crate::{llvm, own};
 use crate::program::Program;
+use crate::{llvm, own};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -61,11 +61,14 @@ pub fn build(file: &Path, out: &Path, options: &Options) -> Result<Built, String
             return Err(format!("{shown} has no `main` to run: write `function main() {{`"));
         }
         Kind::Library if checked.exports.is_empty() => {
-            return Err(format!("{shown} has nothing for C to call: write `export` before a function"));
+            return Err(format!(
+                "{shown} has nothing for C to call: write `export` before a function"
+            ));
         }
         _ => {}
     }
-    let mut text = llvm::generate(&checked, program.modules.iter().map(|m| m.path.clone()).collect());
+    let mut text =
+        llvm::generate(&checked, program.modules.iter().map(|m| m.path.clone()).collect());
     if options.sanitize {
         // Only functions marked so are watched.
         text = text.replace(" nounwind {\n", " nounwind sanitize_address {\n");
@@ -108,7 +111,9 @@ fn clang(source: &Path, out: &Path, options: &Options, more: &[&str]) -> Result<
 
 fn run(command: &mut Command) -> Result<(), String> {
     let name = command.get_program().to_string_lossy().into_owned();
-    let done = command.output().map_err(|e| format!("{name}: {e}. Kome needs clang to make machine code."))?;
+    let done = command
+        .output()
+        .map_err(|e| format!("{name}: {e}. Kome needs clang to make machine code."))?;
     if done.status.success() {
         return Ok(());
     }

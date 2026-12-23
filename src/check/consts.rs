@@ -11,7 +11,11 @@ impl Checker<'_> {
         let decl = self.consts[key].clone();
         if self.f.constants.iter().any(|name| name == key) {
             let name = key.split('@').next().unwrap_or(key);
-            return fail_with(line, format!("`{name}` is made of itself"), "give it a value of its own");
+            return fail_with(
+                line,
+                format!("`{name}` is made of itself"),
+                "give it a value of its own",
+            );
         }
         self.f.constants.push(key.to_string());
         let got = self.constant_value(key, &decl, want, line);
@@ -32,7 +36,8 @@ impl Checker<'_> {
             }
             None => None,
         };
-        let is_list = Self::is_list(&decl.value) || matches!(ty, Some(Ty::Array(_) | Ty::Fixed(..)));
+        let is_list =
+            Self::is_list(&decl.value) || matches!(ty, Some(Ty::Array(_) | Ty::Fixed(..)));
         if is_list {
             return self.global(key, decl, ty.as_ref(), line);
         }
@@ -48,7 +53,13 @@ impl Checker<'_> {
     }
 
     /// Laid out when compiling, and never copied by whoever reads it.
-    fn global(&mut self, key: &str, decl: &super::ConstDecl, ty: Option<&Ty>, line: u32) -> Res<Expr> {
+    fn global(
+        &mut self,
+        key: &str,
+        decl: &super::ConstDecl,
+        ty: Option<&Ty>,
+        line: u32,
+    ) -> Res<Expr> {
         if let Some(&at) = self.global_keys.get(key) {
             return Ok(Expr::new(Kind::Global(at), self.globals[at].ty.clone(), line));
         }
@@ -96,8 +107,10 @@ fn has_to_run(line: u32) -> Res<Expr> {
 
 /// Each use of a constant works it out again, which only sums may do.
 fn runs(e: &mut Expr) -> bool {
-    let runs_itself =
-        matches!(e.kind, Kind::Call(..) | Kind::CallClosure(..) | Kind::Block(..) | Kind::Derived(..));
+    let runs_itself = matches!(
+        e.kind,
+        Kind::Call(..) | Kind::CallClosure(..) | Kind::Block(..) | Kind::Derived(..)
+    );
     runs_itself || e.parts().into_iter().any(runs)
 }
 
