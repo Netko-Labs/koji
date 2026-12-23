@@ -1,5 +1,7 @@
 // What the host says happened: an object of plain values, one a line.
 
+import { Phase } from 'std/tags'
+
 const QUOTE: u8 = 34
 const BACKSLASH: u8 = 92
 const COLON: u8 = 58
@@ -20,6 +22,7 @@ export type Event = {
   x: f32 = 0,
   y: f32 = 0,
   hovered: bool = false,
+  phase: Phase = 'up',
   // The hash of the text that `value` was typed over.
   over: u32 | null = null,
   // Whether the host does what `std/fields` needs of it.
@@ -29,6 +32,7 @@ export type Event = {
 export function readEvent(line: string): Event {
   let event = Event({})
   const bytes = line.bytes()
+  let corner: Event = {}
   let at: usize = 1
   while (at < bytes.length && bytes[at] == QUOTE) {
     const [name, colon] = quoted(line, at)
@@ -41,6 +45,7 @@ export function readEvent(line: string): Event {
         'type' => event.type = value,
         'nodeId' => event.node = value.parse() ?? 0,
         'value' => event.value = value,
+        'phase' => event.phase = value == 'down' ? 'down' : value == 'move' ? 'move' : value == 'hover' ? 'hover' : 'up',
         _ => {},
       }
     } else {
@@ -52,10 +57,15 @@ export function readEvent(line: string): Event {
         'hovered' => event.hovered = value == 'true',
         'baseHash' => event.over = value.parse(),
         'rebase' => event.rebase = value == 'true',
+        'bounds' => corner = readEvent(value),
         _ => {},
       }
     }
     at += 1
+  }
+  if (event.type == 'pointer') {
+    event.x -= corner.x
+    event.y -= corner.y
   }
   return event
 }

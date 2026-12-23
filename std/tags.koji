@@ -8,6 +8,14 @@ export type TextAlign = 'left' | 'center' | 'right'
 export type Weight =
   'thin' | 'extralight' | 'light' | 'normal' | 'medium' | 'semibold' | 'bold' | 'extrabold' | 'black'
 
+// What the pointer did: `move` while a button is down, `hover` while none is.
+export type Phase = 'down' | 'move' | 'up' | 'hover'
+export type Role =
+  'button' | 'link' | 'switch' | 'checkbox' | 'radio' | 'radiogroup' | 'tab' | 'tablist' | 'tabpanel' | 'listbox' | 'option'
+  | 'menu' | 'menuitem' | 'list' | 'listitem' | 'group' | 'heading' | 'image' | 'status' | 'alert' | 'dialog'
+  | 'slider' | 'progressbar' | 'separator' | 'toolbar'
+export type Live = 'polite' | 'assertive'
+
 // '#rgb', '#rrggbb' or '#rrggbbaa'.
 export type Color = string
 
@@ -15,9 +23,23 @@ export type Color = string
 type Press = {}
 type Hover = { hovered: bool }
 type Point = { x: f32, y: f32 }
+// Where in the element, from its corner. It hears all of a drag, outside it too.
+type Pointer = { phase: Phase, x: f32, y: f32 }
 type Text = { value: string }
 type Tick = {}
 type Ready = {}
+
+// What a screen reader is told of a `<view>` or an `<input>`.
+type Access = {
+  role: Role,
+  label: string,
+  selected: bool,
+  checked: bool,
+  pressed: bool,
+  expanded: bool,
+  disabled: bool,
+  live: Live,
+}
 
 type view = {
   direction: Direction,
@@ -82,9 +104,15 @@ type view = {
   scrollX: bool,
   clip: bool,
   focusable: bool,
+  // One stop for Tab, and the arrows go from one to the next inside.
+  focusGroup: bool,
+  selectsOnFocus: bool,
+  focusRingColor: Color,
+  focusRingGapColor: Color,
   dragRegion: bool,
   onPress: Press,
   onHover: Hover,
+  onPointer: Pointer,
   onContextMenu: Point,
   // Milliseconds between one `onTick` and the next.
   every: f32,

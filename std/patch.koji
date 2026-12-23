@@ -2,6 +2,7 @@
 // changes to the one it has. `docs/metal.md` in mirin says how it reads them.
 
 const OPENS: u8 = 91
+const OBJECT: u8 = 123
 const QUOTE: u8 = 34
 const BACKSLASH: u8 = 92
 const HEX = '0123456789abcdef'
@@ -69,6 +70,12 @@ export class Patch {
     this.out.append(`${this.id}"`)
   }
 
+  // `,"name":` and maybe a value, without the comma where it comes first.
+  named(text: string) {
+    const first = this.out.bytes().last() == OBJECT
+    this.out.append(text[first ? 1 : 0:])
+  }
+
   raw(text: string) {
     this.out.append(text)
   }
@@ -92,17 +99,22 @@ export class Patch {
   // The host reads no NaN and no infinity, so the prop is left out.
   number<T extends Number>(name: string, value: T | null) {
     if (const n = value) {
-      if (n - n == 0) this.out.append(`${name}${n}`)
+      if (n - n != 0) return
+      this.named(name)
+      this.out.append(`${n}`)
     }
   }
 
   flag(name: string, value: bool | null) {
-    if (const on = value) this.out.append(`${name}${on}`)
+    if (const on = value) {
+      this.named(name)
+      this.out.append(`${on}`)
+    }
   }
 
   string(name: string, value: string | null) {
     if (const text = value) {
-      this.out.append(name)
+      this.named(name)
       this.out.append('"')
       this.escaped(text)
       this.out.append('"')
