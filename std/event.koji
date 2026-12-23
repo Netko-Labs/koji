@@ -9,6 +9,8 @@ const LIST: u8 = 91
 const LIST_END: u8 = 93
 const COMMA: u8 = 44
 const U: u8 = 117
+// What stands for half a character.
+const UNKNOWN: u32 = 0xfffd
 
 export type Event = {
   type: string = '',
@@ -89,14 +91,15 @@ function quoted(line: string, start: usize): [string, usize] {
     }
     out.append(bytes[from:at])
     if (bytes[at + 1] == U) {
-      let code = hex(bytes, at + 2)
+      const code = hex(bytes, at + 2)
       at += 6
-      // Half a character, and the other half is next.
-      if (0xd800 <= code < 0xdc00 && at + 6 <= bytes.length) {
-        code = 0x10000 + ((code & 0x3ff) << 10 | hex(bytes, at + 2) & 0x3ff)
+      const other = 0xd800 <= code < 0xdc00 ? low(bytes, at) : null
+      if (other != null) {
         at += 6
+        encode(0x10000 + ((code & 0x3ff) << 10 | other & 0x3ff), mut out)
+      } else {
+        encode(0xd800 <= code < 0xe000 ? UNKNOWN : code, mut out)
       }
-      encode(code, mut out)
     } else {
       out.push(match (bytes[at + 1]) { 110 => 10, 116 => 9, 114 => 13, 98 => 8, 102 => 12, other => other })
       at += 2
@@ -106,6 +109,13 @@ function quoted(line: string, start: usize): [string, usize] {
   const end = min(at, bytes.length)
   out.append(bytes[min(from, end):end])
   return [isText(out) ? __text(out).clone() : '', end + 1]
+}
+
+// The second half of a character that takes two.
+function low(bytes: u8[], at: usize): u32 | null {
+  if (at + 6 > bytes.length || bytes[at] != BACKSLASH || bytes[at + 1] != U) return null
+  const code = hex(bytes, at + 2)
+  return 0xdc00 <= code < 0xe000 ? code : null
 }
 
 function hex(bytes: u8[], at: usize): u32 {

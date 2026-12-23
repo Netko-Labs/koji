@@ -309,3 +309,18 @@ test 'it' {
   const down: Way = Down({ by: 2 })
   assert x(null) == 0 && x({ x: 3 }) == 3 && up == Up && down != up
 }
+// === what a host says is read as it was written
+import { readEvent } from 'std/event'
+function value(written: string): string {
+  return readEvent(`{"type":"change","value":"${written}","nodeId":"7"}`).value
+}
+test 'it' {
+  assert value('a\\"b\\n\\u0041') == 'a"b\nA'
+  assert value('\\ud83c\\udf5a!') == '🍚!'
+  // Half a character takes nothing after it along.
+  assert value('\\ud83c') == '\u{fffd}'
+  assert value('\\ud83cabcdef') == '\u{fffd}abcdef'
+  assert value('\\ud83c\\u0041') == '\u{fffd}A'
+  assert value('\\udf5a') == '\u{fffd}'
+  assert readEvent('{"value":"\\ud83c","nodeId":"7"}').node == 7
+}

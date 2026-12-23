@@ -15,9 +15,12 @@ extern function strdup(text: u8[]): usize
 extern function setenv(name: u8[], value: u8[], again: i32): i32
 extern function waitpid(process: i32, mut status: i32, options: i32): i32
 extern function _exit(code: i32)
+extern function signal(number: i32, how: usize): usize
 
 const CHUNK = 65536
 const NEWLINE: u8 = 10
+const SIGPIPE: i32 = 13
+const IGNORED: usize = 1
 
 class Host {
   process: i32 = 0
@@ -43,6 +46,8 @@ class Host {
       _exit(127)
     }
     if (host.process < 0) panic('no process for the host')
+    // Or a window closed in the middle of a patch would take the app with it.
+    signal(SIGPIPE, IGNORED)
     close(down[0])
     close(up[1])
     host.to = down[1]
@@ -50,6 +55,7 @@ class Host {
     return host
   }
 
+  // It fails only once the host is gone, and `lines` says that next.
   send(text: string) {
     const bytes = text.bytes()
     let from: usize = 0

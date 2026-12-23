@@ -46,3 +46,10 @@ fn changes_add_up_to_the_whole() {
         assert!(quiet > 100 && ops > 5000);
     }
 }
+
+#[test]
+fn an_app_outlives_its_host() {
+    let run = koji(&["run", "tests/ui/gone.koji"]);
+    assert!(run.ok, "{}", run.err);
+    assert_eq!(run.out, "ended\n");
+}

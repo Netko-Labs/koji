@@ -1,0 +1,15 @@
+// Its host ends without a word, while there is more to tell it than a pipe holds.
+
+import { Element } from 'std/ui'
+import { run } from 'std/window'
+
+class App {
+  render(): Element {
+    return <view>{(0..5000).map((i) => <text key={i}>a row that takes some room</text>)}</view>
+  }
+}
+
+function main() {
+  run(new App(), host: 'true')
+  console.log('ended')
+}

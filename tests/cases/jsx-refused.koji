@@ -128,3 +128,12 @@ function card(xs: u32[]): Element {
     return <text>{x}</text>
   })}</view>
 }
+// === a prop that holds itself
+import { Element } from 'std/ui'
+type Node = { name: string, next: Node | null } // ! Node holds itself
+function Row(node: Node): Element {
+  return <text>{node.name}</text>
+}
+function rows(node: Node): Element {
+  return <view><Row node={node} /></view>
+}
