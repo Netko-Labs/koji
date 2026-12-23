@@ -40,12 +40,15 @@ cargo build --release
 ./target/release/koji build FILE.koji --lib    # libFILE.a and FILE.h, for C, C++, Rust...
 ```
 
-`--sanitize` finds memory mistakes while a program runs, `--cpu native` uses all
-of this machine, and `--emit llvm` shows what LLVM is given.
+What it writes runs on any x86-64 and is at its best on each: it carries two
+versions and picks one. `--sanitize` finds memory mistakes while a program runs,
+`--cpu native` is for this machine alone, and `--emit llvm` shows what LLVM is
+given.
 
 The language: [docs/language.md](docs/language.md). How it is made:
 [docs/compiler.md](docs/compiler.md). What it did for mirin:
-[docs/mirin.md](docs/mirin.md).
+[docs/mirin.md](docs/mirin.md). Pixel loops, 2 to 12 times as fast as the Rust
+that ships: [docs/pixels.md](docs/pixels.md).
 
 ## State
 

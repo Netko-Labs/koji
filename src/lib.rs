@@ -4,6 +4,7 @@
 
 mod ast;
 mod check;
+mod cpus;
 mod diag;
 mod driver;
 mod hir;

@@ -6,8 +6,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::check::{self, Checked};
+use crate::llvm::Module;
 use crate::program::Program;
-use crate::{llvm, own};
+use crate::{cpus, llvm, own};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -15,12 +16,12 @@ pub enum Kind {
     Tests,
     /// `libname.a` and `name.h`, for C and whatever can call it.
     Library,
-    /// The text for LLVM, to read.
-    Llvm,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cpu {
+    /// Every machine of this architecture, each at its best.
+    Auto,
     /// Any machine of this architecture.
     Any,
     /// This machine and those like it.
@@ -31,10 +32,16 @@ pub enum Cpu {
 #[derive(Debug, Clone)]
 pub struct Options {
     pub kind: Kind,
+    /// Stop at the text for LLVM, to read.
+    pub text: bool,
     pub cpu: Cpu,
     /// Finds memory mistakes while it runs, several times slower.
     pub sanitize: bool,
 }
+
+/// Four times what LLVM lets a loop grow when it is split by a question whose
+/// answer holds for all of it. Rows of pixels ask many.
+const SPLITS: &str = "-unswitch-threshold=200";
 
 /// What was written, the thing itself first.
 pub type Built = Vec<PathBuf>;
@@ -57,7 +64,7 @@ pub fn build(file: &Path, out: &Path, options: &Options) -> Result<Built, String
     let (program, checked) = checked(file, options.kind)?;
     let shown = file.display();
     match options.kind {
-        Kind::Program if checked.main.is_none() => {
+        Kind::Program if checked.main.is_none() && !options.text => {
             return Err(format!("{shown} has no `main` to run: write `function main() {{`"));
         }
         Kind::Library if checked.exports.is_empty() => {
@@ -67,46 +74,73 @@ pub fn build(file: &Path, out: &Path, options: &Options) -> Result<Built, String
         }
         _ => {}
     }
-    let mut text =
+    let mut module =
         llvm::generate(&checked, program.modules.iter().map(|m| m.path.clone()).collect());
     if options.sanitize {
         // Only functions marked so are watched.
-        text = text.replace(" nounwind {\n", " nounwind sanitize_address {\n");
+        module.text = module.text.replace(" nounwind {\n", " nounwind sanitize_address {\n");
     }
-    if options.kind == Kind::Llvm {
-        write(out, &text)?;
+    if options.text {
+        write(out, &module.text)?;
         return Ok(vec![out.into()]);
     }
     let scratch = Scratch::new()?;
-    let source = scratch.0.join("program.ll");
-    write(&source, &text)?;
+    let objects = objects(&module, &scratch.0, options)?;
     if options.kind != Kind::Library {
-        clang(&source, out, options, &["-lm"])?;
+        let mut link = Command::new("clang");
+        link.arg("-o").arg(out).args(&objects).arg("-lm");
+        if options.sanitize {
+            link.arg("-fsanitize=address");
+        }
+        run(&mut link)?;
         return Ok(vec![out.into()]);
     }
-    let object = scratch.0.join("library.o");
-    clang(&source, &object, options, &["-c", "-fPIC"])?;
     // `ar` adds to an archive that is already there.
     let _ = fs::remove_file(out);
-    run(Command::new("ar").arg("rcs").arg(out).arg(&object))?;
+    run(Command::new("ar").arg("rcs").arg(out).args(&objects))?;
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let header = out.with_file_name(file.with_extension("h").file_name().unwrap_or_default());
     write(&header, &llvm::header(&checked, &name))?;
     Ok(vec![out.into(), header])
 }
 
-fn clang(source: &Path, out: &Path, options: &Options, more: &[&str]) -> Result<(), String> {
-    let mut clang = Command::new("clang");
-    clang.args(["-O3", "-Wno-override-module", "-o"]).arg(out).arg(source).args(more);
-    match &options.cpu {
-        Cpu::Any => {}
-        Cpu::Native => _ = clang.arg("-march=native"),
-        Cpu::Named(name) => _ = clang.arg(format!("-march={name}")),
-    }
-    if options.sanitize {
-        clang.arg("-fsanitize=address");
-    }
-    run(&mut clang)
+/// Machine code: once, or once for each kind of processor and the way to them.
+fn objects(module: &Module, dir: &Path, options: &Options) -> Result<Vec<PathBuf>, String> {
+    let any = |name: &str| Some(format!("-march={name}"));
+    let parts = match &options.cpu {
+        Cpu::Auto if cpus::here() && !options.sanitize => {
+            let mut parts: Vec<_> = cpus::LEVELS
+                .iter()
+                .map(|(cpu, suffix)| (cpus::named(module, suffix), any(cpu)))
+                .collect();
+            parts.push((cpus::doors(module), None));
+            parts
+        }
+        Cpu::Auto | Cpu::Any => vec![(module.text.clone(), None)],
+        Cpu::Native => vec![(module.text.clone(), any("native"))],
+        Cpu::Named(name) => vec![(module.text.clone(), any(name))],
+    };
+    std::thread::scope(|scope| {
+        let started: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .map(|(at, (text, cpu))| {
+                scope.spawn(move || {
+                    let source = dir.join(format!("part{at}.ll"));
+                    write(&source, text)?;
+                    let object = source.with_extension("o");
+                    let mut clang = Command::new("clang");
+                    clang.args(["-O3", "-Wno-override-module", "-c", "-fPIC"]).args(cpu);
+                    clang.args(["-mllvm", SPLITS]);
+                    if options.sanitize {
+                        clang.arg("-fsanitize=address");
+                    }
+                    run(clang.arg("-o").arg(&object).arg(&source)).map(|()| object)
+                })
+            })
+            .collect();
+        started.into_iter().map(|part| part.join().expect("no part panics")).collect()
+    })
 }
 
 fn run(command: &mut Command) -> Result<(), String> {

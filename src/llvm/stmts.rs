@@ -99,8 +99,10 @@ impl Gen<'_> {
         let ty = &place.ty;
         if self.is_imm(ty) {
             let value = self.imm(value);
-            let at = self.place(place);
-            self.store(ty, &value, &at);
+            if !self.write_field(place, &value) {
+                let at = self.place(place);
+                self.store(ty, &value, &at);
+            }
             return;
         }
         // Whole before any of it is written: it may read what it replaces.

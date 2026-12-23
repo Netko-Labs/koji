@@ -221,6 +221,46 @@ impl Checker<'_> {
         self.sliced(of, from, to, line)
     }
 
+    /// `xs[from:to]` to be changed in place, for a loop and nobody else: what
+    /// it is part of would not see it grow.
+    pub fn part(
+        &mut self,
+        on: &ast::Expr,
+        from: Option<&ast::Expr>,
+        to: Option<&ast::Expr>,
+        line: u32,
+    ) -> Res<Expr> {
+        let of = self.expr(on, None)?;
+        let ty = self.known(&of.ty, line)?;
+        let Ty::Array(_) = ty else {
+            return fail(line, format!("{} has no part to change in place", ty.show()));
+        };
+        self.check_mutable(&of)?;
+        let of = self.hold_mut(of);
+        let (from, to) = self.ends(&of, from, to, line)?;
+        let lent = self.borrow_mut(of);
+        let ty = lent.ty.clone();
+        Ok(Expr::new(Kind::Op("part", vec![lent, from, to]), ty, line))
+    }
+
+    fn ends(
+        &mut self,
+        of: &Expr,
+        from: Option<&ast::Expr>,
+        to: Option<&ast::Expr>,
+        line: u32,
+    ) -> Res<(Expr, Expr)> {
+        let from = match from {
+            Some(at) => self.position(of, at, line)?.0,
+            None => Expr::new(Kind::Int(0), Ty::Num("usize"), line),
+        };
+        let to = match to {
+            Some(at) => self.position(of, at, line)?.0,
+            None => self.length(of.clone(), line),
+        };
+        Ok((from, to))
+    }
+
     pub fn sliced(
         &mut self,
         of: Expr,
@@ -240,12 +280,7 @@ impl Checker<'_> {
             ty => return fail(line, format!("{} has nothing to slice", ty.show())),
         };
         let of = self.hold(of);
-        let end = |s: &mut Self, at: Option<&ast::Expr>, start: bool| match at {
-            Some(at) => s.position(&of, at, line).map(|(at, _)| at),
-            None if start => Ok(Expr::new(Kind::Int(0), Ty::Num("usize"), line)),
-            None => Ok(s.length(of.clone(), line)),
-        };
-        let (from, to) = (end(self, from, true)?, end(self, to, false)?);
+        let (from, to) = self.ends(&of, from, to, line)?;
         let ty = Ty::View(of.ty.clone().boxed());
         let op = if self.find(&of.ty) == Ty::Str { "sliceText" } else { "slice" };
         let view = self.borrow(of);

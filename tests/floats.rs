@@ -124,3 +124,47 @@ fn text_reads_as_the_nearest_float() {
         assert_eq!(line, want, "{text}");
     }
 }
+
+const CUTS: &str = "
+function main() {
+  let seed: u64 = 88172645463325252
+  for (const n of 0..20000) {
+    seed = seed ^ seed << 13
+    seed = seed ^ seed >> 7
+    seed = seed ^ seed << 17
+    const half = f64(i32.wrap(seed) >> 14) / 2
+    const x = n % 2 == 0 ? f64.fromBits(seed) : half
+    const y = n % 2 == 0 ? f32.fromBits(u32.wrap(seed)) : f32(half)
+    console.log(u8(x), i8(x), u16(x), i16(x), i16(round(x)), u8(floor(x)))
+    console.log(u8(round(y)), i8(round(y)), u16(round(y)), i16(round(y)), i8(trunc(y)), i8(floor(y)))
+    const four: f32[4] = [y, -y, 0.49999997, 254.5]
+    const cut: u8[4] = u8(round(four))
+    console.log(cut[0], cut[1], cut[2], cut[3])
+  }
+}
+";
+
+/// Small numbers are cut and rounded without the machine's help, so every way
+/// there is held against Rust's `as` and `round`.
+#[test]
+fn a_float_becomes_the_whole_number_it_does_in_rust() {
+    let out = run("cuts", CUTS);
+    let mut lines = out.lines();
+    for (n, seed) in seeds().take(20000).enumerate() {
+        let half = f64::from((seed as i32) >> 14) / 2.0;
+        let (x, y) = if n % 2 == 0 {
+            (f64::from_bits(seed), f32::from_bits(seed as u32))
+        } else {
+            (half, half as f32)
+        };
+        let (r, down) = (x.round() as i16, x.floor() as u8);
+        let want = format!("{} {} {} {} {r} {down}", x as u8, x as i8, x as u16, x as i16);
+        assert_eq!(lines.next().unwrap(), want, "{x:e}");
+        let r = y.round();
+        let (cut, down) = (y as i8, y.floor() as i8);
+        let want = format!("{} {} {} {} {cut} {down}", r as u8, r as i8, r as u16, r as i16);
+        assert_eq!(lines.next().unwrap(), want, "{y:e}");
+        let want = format!("{} {} 0 255", r as u8, (-y).round() as u8);
+        assert_eq!(lines.next().unwrap(), want, "{y:e} in lanes");
+    }
+}

@@ -86,6 +86,11 @@ impl<'a> Checker<'a> {
             }
             _ => {}
         }
+        if let (true, ExprKind::Slice(on, from, to)) = (mutable, &over.kind) {
+            let part = self.part(on, from.as_deref(), to.as_deref(), line)?;
+            let place = self.in_local(part, line);
+            return Ok(Source::Rand(Rand::over(self, place, line)));
+        }
         let moves = matches!(over.kind, ExprKind::Move(_));
         let held = self.expr(over, None)?;
         let ty = self.known(&held.ty, line)?;

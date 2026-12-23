@@ -17,8 +17,7 @@ impl Gen<'_> {
                 if let Kind::Temp(value) = &of.kind {
                     return self.imm(value);
                 }
-                let at = self.place(of);
-                self.load(&e.ty, &at)
+                self.read(of)
             }
             Kind::Borrow(of) | Kind::BorrowMut(of) => self.place(of),
             Kind::Variant(variant, _) => variant.to_string(),
@@ -32,10 +31,7 @@ impl Gen<'_> {
                 let (x, y) = (self.imm(a), self.imm(b));
                 self.binary(op, &x, &y, &a.ty, e.line)
             }
-            Kind::Convert(of) => {
-                let value = self.imm(of);
-                self.convert(&value, &of.ty, &e.ty, e.line)
-            }
+            Kind::Convert(of) => self.convert_expr(of, &e.ty, e.line),
             Kind::Tag(of) => self.tag(of),
             Kind::If(test, yes, no) => self.pick_one(test, yes, no),
             Kind::Block(body, value) => {
@@ -46,10 +42,7 @@ impl Gen<'_> {
             Kind::Call(..) | Kind::CallClosure(..) => self.call(e, None),
             Kind::Closure(closure) => self.closure(closure),
             Kind::Op(name, args) => self.op(name, args, e),
-            _ if e.is_place() => {
-                let at = self.place(e);
-                self.load(&e.ty, &at)
-            }
+            _ if e.is_place() => self.read(e),
             kind => unreachable!("{kind:?} was to be gone by now"),
         }
     }
@@ -63,26 +56,6 @@ impl Gen<'_> {
             ty if Self::is_float(ty) => "0.0".into(),
             _ => "0".into(),
         }
-    }
-
-    fn pick_one(&mut self, test: &Expr, yes: &Expr, no: &Expr) -> String {
-        let test = self.imm(test);
-        let ty = self.imm_ty(&yes.ty);
-        let (then, other, end) =
-            (self.new_block("then"), self.new_block("else"), self.new_block("end"));
-        self.choose(&test, &then, &other);
-        let mut ways = Vec::new();
-        for (block, side) in [(&then, yes), (&other, no)] {
-            self.start(block);
-            let value = self.deeper(|g| g.imm(side));
-            ways.push(format!("[ {value}, %{} ]", self.f.here));
-            self.jump(&end);
-        }
-        self.start(&end);
-        if ty == "void" {
-            return String::new();
-        }
-        self.let_(format!("phi {ty} {}", ways.join(", ")))
     }
 
     fn lanes_of(&mut self, e: &Expr, items: &[Expr]) -> String {

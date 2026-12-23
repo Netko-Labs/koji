@@ -173,7 +173,7 @@ test 'python was right about these' {
 }
 ```
 
-`for (mut x of xs)` edits in place.
+`for (mut x of xs)` edits in place, and `for (mut x of xs[a:b])` part of it.
 
 ## Classes
 

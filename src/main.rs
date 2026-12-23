@@ -11,7 +11,8 @@ const USAGE: &str = "usage: koji run   FILE.koji   compile and run it
 to build:
        -o OUT                 write it there
        --lib                  a static library and a header, for C
-       --cpu NAME             for one kind of processor, or `native` for this one
+       --cpu NAME             for one kind of processor, or `native` for this one;
+                              without it, for all, and the best is picked as it runs
        --emit llvm            what goes to LLVM, to read
 
 to run, test and build:
@@ -38,7 +39,7 @@ fn main() -> ExitCode {
 fn parse(args: &[String]) -> Result<Args, String> {
     let mut file = None;
     let mut out = None;
-    let mut options = Options { kind: Kind::Program, cpu: Cpu::Any, sanitize: false };
+    let mut options = Options { kind: Kind::Program, text: false, cpu: Cpu::Auto, sanitize: false };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut next = |what: &str| args.next().ok_or_else(|| format!("{arg} needs {what}"));
@@ -48,9 +49,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--sanitize" => options.sanitize = true,
             "--cpu" => {
                 let name = next("a processor's name")?;
-                options.cpu = if name == "native" { Cpu::Native } else { Cpu::Named(name.clone()) };
+                options.cpu = match name.as_str() {
+                    "auto" => Cpu::Auto,
+                    "native" => Cpu::Native,
+                    name => Cpu::Named(name.into()),
+                };
             }
-            "--emit" if next("`llvm`")? == "llvm" => options.kind = Kind::Llvm,
+            "--emit" if next("`llvm`")? == "llvm" => options.text = true,
             arg if arg.starts_with('-') || file.is_some() => {
                 return Err(format!("what is `{arg}`?\n\n{USAGE}"));
             }
@@ -67,7 +72,7 @@ fn command(what: &str, args: &Args) -> Result<ExitCode, String> {
         "run" => run(args, Kind::Program),
         "test" => run(args, Kind::Tests),
         "build" => {
-            let out = args.out.clone().unwrap_or_else(|| beside(&args.file, args.options.kind));
+            let out = args.out.clone().unwrap_or_else(|| beside(&args.file, &args.options));
             for path in koji::build(&args.file, &out, &args.options)? {
                 println!("{}", path.display());
             }
@@ -77,11 +82,11 @@ fn command(what: &str, args: &Args) -> Result<ExitCode, String> {
     }
 }
 
-fn beside(file: &Path, kind: Kind) -> PathBuf {
+fn beside(file: &Path, options: &Options) -> PathBuf {
     let name = file.file_stem().unwrap_or_default().to_string_lossy();
-    match kind {
+    match options.kind {
+        _ if options.text => file.with_extension("ll"),
         Kind::Library => file.with_file_name(format!("lib{name}.a")),
-        Kind::Llvm => file.with_extension("ll"),
         _ => file.with_extension(""),
     }
 }
