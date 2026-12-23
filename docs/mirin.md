@@ -2,8 +2,9 @@
 
 One kernel, `examples/paint-order.kome`, in place of the insides of sumi's
 `BoundsTree`: the structure that says what is painted over what. 144 lines of
-Kome, tests included, and 110 of Rust around them, where there were 390. The API
-and its tests are the same. It lives on mirin's branch `experiment/lang-kernels`, not on `main`.
+Kome, tests included, and about 120 of Rust around them, where there were about
+425. The API and its tests are the same. It lives on mirin's branch
+`experiment/lang-kernels`, not on `main`.
 
 ## The kernel alone
 
