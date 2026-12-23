@@ -39,10 +39,32 @@ small cannot make a frame feel faster, however fast it gets.
 
 ## Whose win it is
 
-The design's, mostly: nothing searches for a place to insert, and eight bounds
-are tested at once from columns. The same design written by hand in Rust would
-be as fast, since that is what Kome compiles to. What the language adds is that
-`soa Rect[8]` and `rects.x0 < q.x1` are all it takes to write it.
+The design's: nothing searches for a place to insert. The same tree written in
+five ways, on the same frames, with the same 267,270 answers. Nanoseconds an
+insert, median, on a Ryzen AI 9 HX 370:
+
+| | small updates | scrolling | everything | small scenes |
+| --- | --- | --- | --- | --- |
+| sumi's tree | 191 | 215 | 249 | 51 |
+| Rust, an array of structs | 60 | 66 | 72 | 18 |
+| Rust, columns, no `unsafe` | 58 | 62 | 72 | 27 |
+| Rust, SSE2 intrinsics | 44 | 48 | 54 | 24 |
+| Kome, as it is | 66 | 72 | 82 | 30 |
+| Kome, one line changed | 48 | 53 | 59 | 25 |
+| Blood v0.0.19 | 63 | 66 | 75 | 31 |
+| Blood, for x86-64-v3 | 50 | 54 | 60 | 26 |
+
+All but the last are for baseline x86-64. Blood targets v3 unless told not to,
+and checks integer overflow, which the others do not. v3 moves the others by a
+few percent.
+
+So the kernel as it is loses to plain Rust. The line is `max(hit ? keys : 0)`,
+which reads well and compiles badly: baseline x86-64 has no instruction for the
+largest of unsigned lanes. `for (const lane of hit) best = max(best, keys[lane])`
+is the fast way to say it, until the compiler knows better.
+
+The harness and the other four versions were for this comparison and are not kept
+here.
 
 ## Next
 
