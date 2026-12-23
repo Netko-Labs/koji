@@ -26,6 +26,7 @@ type Point = { x: f32, y: f32 }
 // Where in the element, from its corner. It hears all of a drag, outside it too.
 type Pointer = { phase: Phase, x: f32, y: f32 }
 type Text = { value: string }
+type Key = { key: string }
 type Tick = {}
 type Ready = {}
 
@@ -114,6 +115,8 @@ type view = {
   onHover: Hover,
   onPointer: Pointer,
   onContextMenu: Point,
+  // A key that nothing with the focus took: 'escape'.
+  onWindowKey: Key,
   // Milliseconds between one `onTick` and the next.
   every: f32,
   onTick: Tick,

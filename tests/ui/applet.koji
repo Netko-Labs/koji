@@ -1,0 +1,49 @@
+// A small applet, for a shell and a host that are not Dashi's.
+
+import { Item, Row, Shell, applet } from 'std/applet'
+import { Element } from 'std/ui'
+
+const MANIFEST = `{
+  "id": "dev.example.counter",
+  "name": "Counter", "version": "0.1.0", "dashi": ">=0.4", "entry": "main.tsx",
+  "summary": "It counts.", "author": { "name": "Koji" }, "permissions": ["power.mode"]
+}`
+
+class Counter {
+  shell: Shell
+  count: u32
+  ticks: u32
+
+  item(): Item {
+    return {
+      title: 'Counter',
+      label: `${this.count}`,
+      tooltip: this.shell.power?.choice.clone(),
+      menu: [
+        { id: 'more', label: 'One "more"' },
+        {},
+        { id: 'quiet', label: 'Quiet', checked: this.shell.power?.choice == 'low-power' },
+      ],
+      width: 200,
+      height: 80,
+    }
+  }
+
+  select(id: string) {
+    if (id == 'more') this.count += 1 else this.shell.pick('low-power')
+  }
+
+  render(): Element {
+    return (
+      <view every={50} onTick={() => this.ticks += 1}>
+        <text>{this.count}</text>
+        <view onPress={() => this.count += 10} />
+        <view onPress={() => this.shell.open = false} />
+      </view>
+    )
+  }
+}
+
+function main() {
+  applet(new Counter(), MANIFEST)
+}

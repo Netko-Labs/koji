@@ -85,12 +85,13 @@ export class Wakes {
     return id
   }
 
-  // Until one of `others` can be read, or `next` has something. Which can.
-  sleep(others: i32[]): bool[] {
+  // Until one of `others` can be read, `next` has something, or `most`
+  // milliseconds are over. Which can: below 0 is no file, and never.
+  sleep(others: i32[], most: f64 = Infinity): bool[] {
     let files = [Poll({ file }) for file of others]
     for (const { file } of this.files) files.push({ file })
-    const wait = this.wait(now())
-    const some = poll(mut files, files.length, wait != null ? i32(min(ceil(wait), 1e9)) : -1)
+    const wait = min(this.wait(now()) ?? Infinity, most)
+    const some = poll(mut files, files.length, wait < Infinity ? i32(min(ceil(wait), 1e9)) : -1)
     this.ready = null
     this.turn += 1
     for (const i of 0..this.files.length) {

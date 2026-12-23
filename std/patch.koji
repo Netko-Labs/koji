@@ -1,11 +1,10 @@
 // What the host is sent, written as it is found: a whole tree, or a line of
 // changes to the one it has. `docs/metal.md` in mirin says how it reads them.
 
+import { escape } from 'std/json'
+
 const OPENS: u8 = 91
 const OBJECT: u8 = 123
-const QUOTE: u8 = 34
-const BACKSLASH: u8 = 92
-const HEX = '0123456789abcdef'
 
 export class Patch {
   out: string
@@ -116,7 +115,7 @@ export class Patch {
     if (const text = value) {
       this.named(name)
       this.out.append('"')
-      this.escaped(text)
+      escape(text, mut this.out)
       this.out.append('"')
     }
   }
@@ -127,20 +126,6 @@ export class Patch {
 
   words<T>(before: string, value: T | null) {
     this.out.append(before)
-    if (const some = value) this.escaped(`${some}`)
-  }
-
-  private escaped(text: string) {
-    let from: usize = 0
-    for (const [i, byte] of text.bytes().entries()) {
-      if (byte < 32 || byte == QUOTE || byte == BACKSLASH) {
-        this.out.append(text[from:i])
-        this.out.append('\\u00')
-        this.out.append(HEX[byte / 16:byte / 16 + 1])
-        this.out.append(HEX[byte % 16:byte % 16 + 1])
-        from = i + 1
-      }
-    }
-    this.out.append(text[from:])
+    if (const some = value) escape(`${some}`, mut this.out)
   }
 }

@@ -1,77 +1,10 @@
 // A window of mirin's: its host is a program of its own that draws what it is
 // told and says what happened, over a pipe each way.
 
+import { setEnv } from 'std/env'
 import { readEvent } from 'std/event'
-import { Lines } from 'std/lines'
+import { Process } from 'std/process'
 import { hear, show, Ui } from 'std/ui'
-
-extern function pipe(mut ends: i32[]): i32
-extern function fork(): i32
-extern function dup2(from: i32, to: i32): i32
-extern function close(file: i32): i32
-extern function write(file: i32, from: u8[], size: usize): isize
-extern function execvp(program: u8[], words: usize[]): i32
-extern function strdup(text: u8[]): usize
-extern function setenv(name: u8[], value: u8[], again: i32): i32
-extern function waitpid(process: i32, mut status: i32, options: i32): i32
-extern function _exit(code: i32)
-extern function signal(number: i32, how: usize): usize
-
-const SIGPIPE: i32 = 13
-const IGNORED: usize = 1
-
-class Host {
-  process: i32 = 0
-  to: i32 = 0
-  heard: Lines
-
-  static start(program: string): Host {
-    let host = new Host()
-    let down: i32[] = [0, 0]
-    let up: i32[] = [0, 0]
-    if (pipe(mut down) != 0 || pipe(mut up) != 0) panic('no pipe to the host')
-    host.process = fork()
-    if (host.process == 0) {
-      dup2(down[0], 0)
-      dup2(up[1], 1)
-      for (const end of [down[0], down[1], up[0], up[1]]) close(end)
-      const name = `${program}\0`
-      execvp(name.bytes(), [strdup(name.bytes()), 0])
-      console.error(`cannot start ${program}: is mirin's host on the PATH?`)
-      _exit(127)
-    }
-    if (host.process < 0) panic('no process for the host')
-    // Or a window closed in the middle of a patch would take the app with it.
-    signal(SIGPIPE, IGNORED)
-    close(down[0])
-    close(up[1])
-    host.to = down[1]
-    host.heard.file = up[0]
-    return host
-  }
-
-  // It fails only once the host is gone, and then there is nothing more to hear.
-  send(text: string) {
-    const bytes = text.bytes()
-    let from: usize = 0
-    while (from < bytes.length) {
-      const size = write(this.to, bytes[from:], bytes.length - from)
-      if (size <= 0) return
-      from += usize(size)
-    }
-  }
-
-  ends(): i32 {
-    let status = 0
-    close(this.to)
-    waitpid(this.process, mut status, 0)
-    return status
-  }
-}
-
-function tell(name: string, value: string) {
-  setenv(`${name}\0`.bytes(), `${value}\0`.bytes(), 1)
-}
 
 // Shows `app` in a window of its own until it is closed. `app` is anything
 // with a `render(): Element`.
@@ -82,11 +15,11 @@ export function run<App>(
   height: u32 = 640,
   host: string = 'mirin-metal-host',
 ) {
-  tell('MIRIN_METAL_TITLE', title)
-  tell('MIRIN_METAL_SIZE', `${width}x${height}`)
+  setEnv('MIRIN_METAL_TITLE', title)
+  setEnv('MIRIN_METAL_SIZE', `${width}x${height}`)
   let shown = move app
   let ui = new Ui()
-  let window = Host.start(host)
+  let window = Process.start([host]) ?? panic('no host for the window')
   show(mut shown, mut ui)
   window.send(ui.sent())
   while (true) {

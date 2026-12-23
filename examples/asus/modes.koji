@@ -1,0 +1,41 @@
+// The power modes. They are Dashi's where it says so, with an automatic one,
+// and else the machine's own.
+
+import { Power } from 'std/applet'
+import { Machine } from './hardware'
+
+export type Mode = { id: string, label: string }
+
+export function allModes(): Mode[] {
+  return [
+    { id: 'low-power', label: 'Quiet' },
+    { id: 'balanced', label: 'Balanced' },
+    { id: 'performance', label: 'Turbo' },
+  ]
+}
+
+export function modeName(id: string): string {
+  for (const mode of allModes()) if (mode.id == id) return mode.label.clone()
+  return id == 'automatic' ? 'Automatic' : id.clone()
+}
+
+function modeOf(profile: string): string {
+  return profile == 'quiet' || profile == 'cool' ? 'low-power' : profile.clone()
+}
+
+export function chosenMode(machine: Machine, power: Power | null): string | null {
+  if (power != null && power.available.length > 0) return power.choice.clone()
+  const profile = machine.profile
+  return profile != null ? modeOf(profile) : null
+}
+
+// The ones that can be chosen.
+export function modes(machine: Machine, power: Power | null): Mode[] {
+  if (power != null && power.available.length > 0) {
+    let all: Mode[] = [{ id: 'automatic', label: 'Auto' }]
+    for (const mode of allModes()) if (mode.id in power.available) all.push(mode.clone())
+    return all
+  }
+  const profiles = [modeOf(profile) for profile of machine.profiles]
+  return [mode.clone() for mode of allModes() if profiles.length == 0 || mode.id in profiles]
+}

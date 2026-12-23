@@ -1,0 +1,120 @@
+// dashi-hardware, which is what may write to the machine: asked over the
+// system bus with systemd's `busctl`, one question at a time. A slow answer
+// keeps nobody waiting.
+
+import { env } from 'std/env'
+import { Json } from 'std/json'
+import { Process } from 'std/process'
+
+const SERVICE = 'dev.dashi.Hardware1'
+
+export type About = 'machine' | 'lid' | 'change'
+export type Answer = { about: About, text: string, well: bool }
+
+type Question = { about: About, words: string[] }
+
+// What this machine has, null where it has none.
+export type Machine = {
+  known: bool = false,
+  profile: string | null = null,
+  profiles: string[] = [],
+  keyboard: u32 | null = null,
+  keyboardMost: u32 = 0,
+  charge: u32 | null = null,
+  lid: bool = false,
+}
+
+export class Hardware {
+  waiting: Question[]
+  busy: Process | null = null
+  about: About = 'machine'
+  heard: string
+
+  // Not again if the last one still waits for its answer.
+  look(about: About) {
+    if (this.busy != null && this.about == about) return
+    for (const each of this.waiting) if (each.about == about) return
+    this.ask(about, [about == 'lid' ? 'Slash' : 'Describe'])
+  }
+
+  // `u`, `s`: what D-Bus calls the type.
+  set(knob: string, kind: string, value: string) {
+    this.ask('change', ['Set', 'sv', knob.clone(), kind.clone(), value.clone()])
+    this.ask('machine', ['Describe'])
+  }
+
+  light(on: bool) {
+    this.ask('change', ['SetSlash', 'a{sv}', '1', 'enabled', 'b', `${on}`])
+    this.ask('lid', ['Slash'])
+  }
+
+  // Whether something is on its way that makes an older answer wrong.
+  changes(): bool {
+    for (const each of this.waiting) if (each.about == 'change') return true
+    return this.busy != null && this.about == 'change'
+  }
+
+  file(): i32 | null {
+    return this.busy?.heard?.file
+  }
+
+  private ask(about: About, move words: string[]) {
+    this.waiting.push({ about, words })
+    if (this.busy == null) this.next()
+  }
+
+  private next() {
+    if (this.waiting.length == 0) return
+    const { about, words } = this.waiting.remove(0)
+    const bus = env('DASHI_HARDWARE_BUS') == 'session' ? '--user' : '--system'
+    const call = ['busctl', bus, '--json=short', 'call', SERVICE, '/dev/dashi/Hardware1', SERVICE]
+    this.about = about
+    this.heard.clear()
+    this.busy = Process.start(call.concat(words), errors: true) ?? null
+  }
+
+  // Null while there is more to come.
+  hear(): Answer | null {
+    let it = replace(mut this.busy, null)
+    if (it == null) return null
+    if (const lines = it.heard.more()) {
+      for (const line of lines) this.heard.append(line)
+      this.busy = move it
+      return null
+    }
+    const well = it.ends() == 0
+    const text = Json.of(this.heard).text('data.0') ?? ''
+    const answer = Answer({ about: this.about, text: well ? text : reason(this.heard), well })
+    this.next()
+    return answer
+  }
+}
+
+function reason(text: string): string {
+  if (text.includes('NotAuthorized') || text.includes('AccessDenied')) return 'Not allowed.'
+  if (text.includes('ServiceUnknown') || text.includes('was not provided by any')) {
+    return 'The service isn\'t running.'
+  }
+  const said = text.replace('Call failed: ', '').trim()
+  return said != '' ? said.clone() : 'The call failed.'
+}
+
+export function readMachine(text: string): Machine {
+  const all = Json.of(text)
+  const most: u32 | null = all.number('lighting.keyboard.levels')
+  return {
+    known: all.has('knobs'),
+    profile: all.text('knobs.platform-profile.value'),
+    profiles: [each.text() ?? '' for each of all.items('knobs.platform-profile.choices')],
+    keyboard: all.number('knobs.kbd-backlight.value'),
+    keyboardMost: most ?? all.number('knobs.kbd-backlight.max') ?? 0,
+    charge: all.number('knobs.charge-limit.value'),
+    lid: all.flag('lighting.slash') ?? false,
+  }
+}
+
+// Whether the lid is lit. Null if there is nothing to light.
+export function readLid(text: string): bool | null {
+  const all = Json.of(text)
+  return all.flag('available') == true ? all.flag('enabled') : null
+}

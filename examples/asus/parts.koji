@@ -1,0 +1,219 @@
+// The pieces of the popover, by the measures of Dashi's own.
+
+import { Element } from 'std/ui'
+import { button, chosen, chosenPressed, ink, muted, pressed, ring, track } from './colours'
+import { GRAPH_HEIGHT, GRAPH_WIDTH } from './sensors'
+
+const KNOB: f32 = 18
+export const SLIDER: f32 = 120
+
+export function Header(dark: bool, title: string, live: string, said: string): Element {
+  return (
+    <view direction="row" gap={12} height={18} shrink={false} align="center" justify="between" role="status" label={said}>
+      <text color={ink(dark)} size={13.5} weight="semibold" truncate>{title}</text>
+      <view minWidth={0} shrink align="end">
+        {live != '' ? (
+          <view>
+            <text color={muted(dark)} size={11.5} tabular truncate>{live}</text>
+          </view>
+        ) : (
+          <text color={muted(dark)} size={11.5} truncate>{said}</text>
+        )}
+      </view>
+    </view>
+  )
+}
+
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 48"><path d="'
+const STROKE =
+  '" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+
+function Drawing(markup: string, color: string): Element {
+  return (
+    <view absolute top={0} left={0}>
+      <svg markup={markup} width={GRAPH_WIDTH} height={GRAPH_HEIGHT} color={color} />
+    </view>
+  )
+}
+
+// `path` is the last half hour.
+export function Graph(dark: bool, path: string): Element {
+  return (
+    <view
+      paddingX={10}
+      paddingTop={10}
+      paddingBottom={6}
+      shrink={false}
+      background={dark ? '#0E0E13' : '#F1F2F6'}
+      cornerRadius={10}
+      label="CPU temperature, last 30 minutes"
+    >
+      <view width={GRAPH_WIDTH} height={GRAPH_HEIGHT} relative>
+        {path != '' && (
+          <>
+            <Drawing
+              markup={`${SVG}${path}V48H0Z" fill="currentColor"/></svg>`}
+              color={dark ? '#02DDB61a' : '#0082721a'}
+            />
+            <Drawing markup={`${SVG}${path}${STROKE}`} color={dark ? '#02DDB6' : '#008272'} />
+          </>
+        )}
+      </view>
+      <view direction="row" marginTop={2} justify="between">
+        <text color={muted(dark)} size={10.5}>30 min ago</text>
+        <text color={muted(dark)} size={10.5}>Now</text>
+      </view>
+    </view>
+  )
+}
+
+export function Segment(dark: bool, label: string, width: f32, on: bool, onPress: () => void): Element {
+  return (
+    <view
+      width={width}
+      center
+      cornerRadius={6}
+      background={on ? chosen(dark) : '#00000000'}
+      hoverBackground={on ? chosen(dark) : button(dark)}
+      pressedBackground={on ? chosenPressed(dark) : pressed(dark)}
+      shadow={on ? 'sm' : null}
+      focusRingColor={ring(dark)}
+      focusable
+      role="tab"
+      label={label}
+      selected={on}
+      onPress={onPress}
+    >
+      <text color={on ? '#FFFFFF' : ink(dark)} size={12} weight={on ? 'semibold' : null} truncate align="center">
+        {label}
+      </text>
+    </view>
+  )
+}
+
+export function Row(dark: bool, label: string, children: Element): Element {
+  return (
+    <view direction="row" height={32} shrink={false} align="center" justify="between">
+      <view minWidth={0} flex={1}>
+        <text color={ink(dark)} size={12.5} truncate>{label}</text>
+      </view>
+      {children}
+    </view>
+  )
+}
+
+export function Switch(dark: bool, label: string, on: bool, onPress: () => void): Element {
+  return (
+    <view
+      direction="row"
+      padding={2}
+      width={38}
+      height={22}
+      shrink={false}
+      align="center"
+      justify={on ? 'end' : 'start'}
+      background={on ? chosen(dark) : track(dark)}
+      pressedBackground={on ? chosenPressed(dark) : pressed(dark)}
+      cornerRadius={11}
+      focusRingColor={ring(dark)}
+      focusRingGapColor={on ? '#FFFFFF' : null}
+      focusable
+      role="switch"
+      label={label}
+      checked={on}
+      disabled={false}
+      onPress={onPress}
+    >
+      <view shadow="sm" width={18} height={18} background="#FFFFFF" cornerRadius={9} />
+    </view>
+  )
+}
+
+// What a slider `most` steps long stands on with the pointer `x` along it.
+export function stepAt(x: f32, most: u32): u32 {
+  const along = min(max((x - KNOB / 2) / (SLIDER - KNOB), 0), 1)
+  return u32(floor(along * f32(most) + 0.5))
+}
+
+export function Bar(dark: bool, at: u32, most: u32): Element {
+  const left = f32(at) / f32(max(most, 1)) * (SLIDER - KNOB)
+  return (
+    <>
+      <view width={SLIDER} height={4} absolute top={9} left={0} background={track(dark)} cornerRadius={2} />
+      <view
+        width={left + KNOB / 2}
+        height={4}
+        absolute
+        top={9}
+        left={0}
+        background={dark ? '#BC7DEF' : '#8B00E7'}
+        cornerRadius={2}
+      />
+      <view shadow="sm" width={KNOB} height={KNOB} absolute top={2} left={left} background="#FFFFFF" cornerRadius={9} />
+    </>
+  )
+}
+
+// One stop for each step, for the arrows and for a screen reader: the one it is
+// at lies over all of the slider, and the others are nowhere to be seen.
+export function Stop(at: u32, on: bool, onPress: () => void): Element {
+  return on ? (
+    <view
+      absolute
+      top={0}
+      left={0}
+      right={0}
+      bottom={0}
+      cornerRadius={11}
+      focusable
+      role="option"
+      label={`${at}`}
+      selected
+      onPress={onPress}
+    />
+  ) : (
+    <view
+      absolute
+      top={0}
+      left={0}
+      width={0}
+      height={0}
+      focusable
+      role="option"
+      label={`${at}`}
+      selected={false}
+      onPress={onPress}
+    />
+  )
+}
+
+export function Open(dark: bool, lit: bool, onHover: (over: bool) => void, onPress: () => void): Element {
+  return (
+    <view marginLeft={-9} marginRight={-9}>
+      <view
+        direction="row"
+        gap={24}
+        paddingX={9}
+        height={32}
+        shrink={false}
+        align="center"
+        justify="between"
+        background={lit ? chosen(dark) : '#00000000'}
+        cornerRadius={7}
+        focusRingColor={ring(dark)}
+        focusable
+        role="menuitem"
+        selected={lit}
+        disabled={false}
+        onHover={over => onHover(over)}
+        onPress={onPress}
+      >
+        <view direction="row" gap={6} minWidth={0} shrink align="center">
+          <view minWidth={0} shrink>
+            <text color={lit ? '#FFFFFF' : ink(dark)} size={13} truncate>Open ASUS Control…</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  )
+}

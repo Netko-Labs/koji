@@ -182,7 +182,7 @@ impl Checker<'_> {
         let there = self.payload(&held, SOME, 0, line)?;
         let got = self.enclosed(|s| {
             let got = then(s, there)?;
-            Ok(s.look(got))
+            s.one_null(got)
         })?;
         let got = self.look(got);
         if got.ty == Ty::Unit {
@@ -200,6 +200,24 @@ impl Checker<'_> {
                 (Expr::new(Kind::Variant(SOME, vec![got]), ty.clone(), line), ty)
             }
         };
+        let none = Expr::new(Kind::Zero, ty.clone(), line);
+        Ok(Expr::new(Kind::If(test.boxed(), some.boxed(), none.boxed()), ty, line))
+    }
+
+    /// Looks at what may be null itself, so that there is one null to check for:
+    /// a look at `T | null` becomes a look at T, or null.
+    fn one_null(&mut self, got: Expr) -> Res<Expr> {
+        let line = got.line;
+        if !got.is_place() || self.is_copy(&got.ty) || !matches!(self.find(&got.ty), Ty::Option(_))
+        {
+            return Ok(self.look(got));
+        }
+        let held = self.hold(got);
+        let test = self.holds(&held, SOME, line);
+        let there = self.payload(&held, SOME, 0, line)?;
+        let there = self.look(there);
+        let ty = Ty::Option(there.ty.clone().boxed());
+        let some = Expr::new(Kind::Variant(SOME, vec![there]), ty.clone(), line);
         let none = Expr::new(Kind::Zero, ty.clone(), line);
         Ok(Expr::new(Kind::If(test.boxed(), some.boxed(), none.boxed()), ty, line))
     }

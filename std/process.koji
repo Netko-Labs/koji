@@ -1,0 +1,94 @@
+// Another program, and a pipe each way.
+
+import { Lines } from 'std/lines'
+
+extern function pipe(mut ends: i32[]): i32
+extern function fcntl(file: i32, what: i32, how: i32): i32
+extern function fork(): i32
+extern function dup2(from: i32, to: i32): i32
+extern function close(file: i32): i32
+extern function write(file: i32, from: u8[], size: usize): isize
+extern function execvp(program: u8[], words: usize[]): i32
+extern function strdup(text: u8[]): usize
+extern function kill(process: i32, signal: i32): i32
+extern function waitpid(process: i32, mut status: i32, options: i32): i32
+extern function _exit(code: i32)
+extern function signal(number: i32, how: usize): usize
+
+const SIGPIPE: i32 = 13
+const SIGTERM: i32 = 15
+const DEFAULT: usize = 0
+const IGNORED: usize = 1
+const SET_FLAGS: i32 = 2
+// Not for the programs started after it, or it would outlive this one in them.
+const OWN: i32 = 1
+
+export class Process {
+  id: i32 = 0
+  to: i32 = -1
+  heard: Lines
+
+  // `errors` has what it complains of come down the same pipe.
+  static start(words: string[], errors: bool = false): Process throws string {
+    let down: i32[] = [-1, -1]
+    let up: i32[] = [-1, -1]
+    let it = new Process()
+    if (pipe(mut down) == 0 && pipe(mut up) == 0) {
+      for (const end of [down[0], down[1], up[0], up[1]]) fcntl(end, SET_FLAGS, OWN)
+      it.id = fork()
+    }
+    if (it.id == 0 && up[1] >= 0) {
+      signal(SIGPIPE, DEFAULT)
+      dup2(down[0], 0)
+      dup2(up[1], 1)
+      if (errors) dup2(up[1], 2)
+      let all = [strdup(`${word}\0`.bytes()) for word of words]
+      all.push(0)
+      execvp(`${words[0]}\0`.bytes(), all)
+      console.error(`cannot start ${words[0]}: is it there?`)
+      _exit(127)
+    }
+    close(down[0])
+    close(up[1])
+    it.to = down[1]
+    it.heard.file = up[0]
+    if (it.id <= 0) {
+      close(it.to)
+      close(it.heard.file)
+      throw `cannot start ${words[0]}`
+    }
+    // Or one that ends while it is written to would take this one with it.
+    signal(SIGPIPE, IGNORED)
+    return it
+  }
+
+  // It fails only once the other is gone, which `heard` says too.
+  send(text: string) {
+    sendTo(this.to, text)
+  }
+
+  stop() {
+    kill(this.id, SIGTERM)
+  }
+
+  // Waits for the end of it, and says how that was: 0 is well.
+  ends(): i32 {
+    let status = 0
+    close(this.to)
+    close(this.heard.file)
+    this.heard.file = -1
+    waitpid(this.id, mut status, 0)
+    return (status & 127) == 0 ? status >> 8 & 255 : 128 + (status & 127)
+  }
+}
+
+export function sendTo(file: i32, text: string): bool {
+  const bytes = text.bytes()
+  let from: usize = 0
+  while (from < bytes.length) {
+    const size = write(file, bytes[from:], bytes.length - from)
+    if (size <= 0) return false
+    from += usize(size)
+  }
+  return true
+}

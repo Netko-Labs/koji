@@ -1,0 +1,86 @@
+// The way to Dashi's shell: found again when that starts anew.
+
+import { env } from 'std/env'
+import { Json } from 'std/json'
+import { Lines } from 'std/lines'
+import { sendTo } from 'std/process'
+import { now } from 'std/time'
+
+extern function socket(family: i32, kind: i32, protocol: i32): i32
+extern function connect(file: i32, address: u8[], size: u32): i32
+extern function close(file: i32): i32
+
+const UNIX: i32 = 1
+// A stream, and not for the programs the app starts.
+const STREAM: i32 = 0x80001
+const PATH_MOST = 107
+const FIRST_WAIT: f64 = 500
+const LONGEST_WAIT: f64 = 15000
+
+export class Bar {
+  // The applet's, and the item's: the last word of it.
+  name: string
+  id: string
+  path: string
+  hello: string
+  heard: Lines
+  // The item as it was sent last.
+  shown: string
+  // Whether a popover was asked for.
+  open: bool
+  wait: f64 = FIRST_WAIT
+  // When to look for the shell again.
+  due: f64 = 0
+
+  static of(manifest: string, protocol: u32): Bar {
+    let bar = new Bar()
+    const name = Json.of(manifest).text('id') ?? panic('the manifest has no id')
+    bar.id = name.split('.').last()!.clone()
+    bar.name = name
+    const flat = manifest.replaceAll('\n', ' ')
+    const dev = env('DASHI_APPLET_DEV') == '1'
+    bar.hello = `{"type":"hello","protocol":${protocol},"manifest":${flat}${dev ? ',"dev":true' : ''}}\n`
+    bar.path = env('DASHI_APPLETS_SOCKET') ?? `${env('XDG_RUNTIME_DIR') ?? '/run'}/dashi-applets.sock`
+    if (bar.path.length > PATH_MOST) panic('no socket has a path as long as Dashi\'s here')
+    return bar
+  }
+
+  connected(): bool {
+    return this.heard.file >= 0
+  }
+
+  connects() {
+    if (this.connected() || now() < this.due) return
+    let address: u8[] = [u8(UNIX), 0]
+    address.append(this.path.bytes())
+    address.push(0)
+    const file = socket(UNIX, STREAM, 0)
+    if (connect(file, address, u32(address.length)) != 0) {
+      close(file)
+      this.due = now() + this.wait
+      this.wait = min(this.wait * 2, LONGEST_WAIT)
+      return
+    }
+    this.heard = Lines({ file, heard: [], chunk: [] })
+    this.wait = FIRST_WAIT
+    this.due = Infinity
+    sendTo(file, this.hello)
+  }
+
+  lost() {
+    close(this.heard.file)
+    this.heard.file = -1
+    this.shown = ''
+    this.due = now() + this.wait
+  }
+
+  send(line: string) {
+    if (this.connected()) sendTo(this.heard.file, line)
+  }
+
+  shows(line: string) {
+    if (!this.connected() || line == this.shown) return
+    this.send(line)
+    this.shown = line.clone()
+  }
+}

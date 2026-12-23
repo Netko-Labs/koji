@@ -1,0 +1,23 @@
+// The menu bar item of Netko's ASUS Control, and its popover: fans, power and
+// lights of an ASUS laptop, in Dashi. `koji run examples/asus/main.koji` puts it
+// in the menu bar. The window with the rest of the settings is not here.
+
+import { applet } from 'std/applet'
+import { Asus } from './app'
+
+const MANIFEST = `{
+  "id": "dev.netko.asus-koji",
+  "name": "ASUS Control in Koji",
+  "version": "0.1.0",
+  "dashi": ">=0.5",
+  "entry": "main.tsx",
+  "summary": "Fans, power and lights for ROG and TUF laptops.",
+  "author": { "name": "Netko Labs", "url": "https://github.com/Netko-Labs" },
+  "license": "MIT",
+  "source": "https://github.com/Netko-Labs/koji",
+  "permissions": ["hardware.power", "hardware.lighting", "power.mode"]
+}`
+
+function main() {
+  applet(Asus.start(), MANIFEST)
+}

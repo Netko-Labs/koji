@@ -1,5 +1,7 @@
 // Files, whole.
 
+import { textAt } from 'std/env'
+
 extern function open(path: u8[], flags: i32, mode: i32): i32
 extern function read(file: i32, mut into: u8[], size: usize): isize
 extern function write(file: i32, from: u8[], size: usize): isize
@@ -53,4 +55,27 @@ export function writeText(path: string, text: string) throws string {
     from += usize(size)
   }
   close(file)
+}
+
+extern function opendir(path: u8[]): usize
+extern function readdir(folder: usize): usize
+extern function closedir(folder: usize): i32
+
+// Where a name is in what `readdir` gives, on Linux.
+const NAME: usize = 19
+
+// What is in a folder, in order. Nothing if there is no such folder.
+export function names(path: string): string[] {
+  let all: string[] = []
+  const folder = opendir(`${path}\0`.bytes())
+  if (folder == 0) return all
+  while (true) {
+    const entry = readdir(folder)
+    if (entry == 0) break
+    const name = textAt(entry + NAME)
+    if (name != '.' && name != '..') all.push(name)
+  }
+  closedir(folder)
+  all.sort()
+  return all
 }
