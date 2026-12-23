@@ -2,7 +2,7 @@
 
 use super::Gen;
 use super::arith::suffix;
-use crate::hir::Expr;
+use crate::hir::{Expr, Kind};
 use crate::types::{Ty, bits};
 
 const MATH: &[&str] = &[
@@ -34,6 +34,12 @@ impl Gen<'_> {
             "bytesMut" => return self.imm(&args[0]),
             "charEnd" => return self.char_end(args),
             _ => {}
+        }
+        if let ("min" | "max", [Expr { kind: Kind::Op("select", sides), .. }]) = (name, args)
+            && let [mask, yes, Expr { kind: Kind::Repeat(none), .. }] = sides.as_slice()
+            && matches!(none.kind, Kind::Int(_) | Kind::Float(_))
+        {
+            return self.best_of_some(name, mask, yes, none);
         }
         let values: Vec<String> = args.iter().map(|arg| self.imm(arg)).collect();
         let (whole, lanes) = (self.imm_ty(&ty), if let Ty::Mask(n) = &ty { n.get() } else { 0 });
@@ -73,6 +79,28 @@ impl Gen<'_> {
             }
             name => unreachable!("`{name}` is not an operation"),
         }
+    }
+
+    /// `max(hit ? keys : 0)`. Most searches hit nothing most of the time, and
+    /// then the answer is known without waiting for the lanes: what comes next
+    /// can start before the comparison that led here is done.
+    fn best_of_some(&mut self, name: &str, mask: &Expr, yes: &Expr, none: &Expr) -> String {
+        let ty = &yes.ty;
+        let (test, lanes, none) = (self.imm(mask), self.imm(yes), self.imm(none));
+        let any = self.any_lane(&test, &mask.ty);
+        let before = self.f.here.clone();
+        let (some, end) = (self.new_block("some"), self.new_block("end"));
+        self.choose(&any, &some, &end);
+        self.start(&some);
+        let rest = self.every_lane(ty, &none);
+        let (masks, whole) = (self.imm_ty(&mask.ty), self.imm_ty(ty));
+        let held = self.let_(format!("select {masks} {test}, {whole} {lanes}, {whole} {rest}"));
+        let best = self.best_lane(name, &held, ty);
+        let after = self.f.here.clone();
+        self.jump(&end);
+        self.start(&end);
+        let one = self.imm_ty(&Self::element(ty));
+        self.let_(format!("phi {one} [ {none}, %{before} ], [ {best}, %{after} ]"))
     }
 
     fn count_bits(&mut self, name: &str, value: &str, from: &Ty, to: &Ty) -> String {
