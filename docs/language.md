@@ -22,6 +22,20 @@ test 'values' {
 Numbers are `u8 u16 u32 u64 usize i8 i16 i32 i64 isize f32 f64`, and `number` is
 `f64`. Convert by calling: `u32(x)`.
 
+What does not fit stops the program and says where, optimized or not: a sum, a
+conversion, an index, a division by 0. Wrapping has names of its own.
+
+```kome
+test 'numbers' {
+  const top = u8.MAX
+  assert top.wrapAdd(2) == 1
+  assert u8.wrap(u32(0x1ff)) == 255
+  assert (2.0).toFixed(1) == '2.0' && string(0.1 + 0.2) == '0.30000000000000004'
+  const read: u32 | null = '12'.parse()
+  assert read == 12
+}
+```
+
 A condition is a `bool`. There is no truthiness, `==` never converts, and `===`
 means the same thing for your fingers' sake.
 
@@ -96,9 +110,41 @@ test 'ownership' {
 }
 ```
 
-Rust checks it. Using `song` after the `move`, or pushing to an array while a
-loop reads it, is an error on that line. There is no lifetime syntax: a function
-gives back something of its own, or a `view` into its one borrowed argument.
+Kome checks it. Using `song` after the `move`, or pushing to an array while a
+loop reads it, is an error on that line:
+
+```
+error: `xs` changes here while something still looks at it
+  --> bad.kome:4
+   |   xs.clear()
+   = help: line 3 looks at `xs[...]`, and line 5 still needs that: do one after the other, or `.clone()`
+```
+
+There is no lifetime syntax. A function gives back something of its own or a
+`view` of what it was lent, a method a `view` of `this`, and nothing that lasts
+can keep one. A choice between two views is a view, whether `?:`, `??` or `match`
+makes it, and a literal can always be looked at: `return name ?? 'nobody'`.
+`replace(mut slot, other)` takes something out of what is only
+borrowed.
+
+```kome
+type Song = { title: string, plays: u32 }
+
+function best(songs: Song[]): view Song {
+  let at: usize = 0
+  for (const [i, song] of songs.entries()) {
+    if (song.plays > songs[at].plays) at = i
+  }
+  return songs[at]
+}
+
+test 'views' {
+  let songs: Song[] = [{ title: 'Umeshu', plays: 2 }, { title: 'Mirin', plays: 5 }]
+  assert best(songs).title == 'Mirin'
+  const old = replace(mut songs[0].title, 'Amazake')
+  assert old == 'Umeshu' && songs[0].title == 'Amazake'
+}
+```
 
 ## Loops, slices, comprehensions
 
@@ -132,7 +178,7 @@ test 'python was right about these' {
 ## Classes
 
 Fields, defaults, methods. Whether a method changes `this` is read from its
-body. There is no inheritance.
+body. A class with `next(): T | null` goes in a `for`. There is no inheritance.
 
 ```kome
 class Counter {
@@ -159,10 +205,14 @@ test 'classes' {
 
 ## Generics
 
-`extends` names a Rust trait.
+`extends` says what a type has to be able to do: `Eq`, `Ord`, `Hash`, `Number`,
+`Show` or `Copy`. Types of yours can do the first three and `Show` if all that
+is in them can, and a method called `equals`, `compare`, `hash` or `toString`
+says it another way. A parameter can be a function. Each call is compiled for
+what it is given.
 
 ```kome
-function countOf<T extends PartialEq>(xs: T[], it: T): usize {
+function countOf<T extends Eq>(xs: T[], it: T): usize {
   let n: usize = 0
   for (const x of xs) {
     if (x == it) n += 1
@@ -170,9 +220,16 @@ function countOf<T extends PartialEq>(xs: T[], it: T): usize {
   return n
 }
 
+function each<T, R>(xs: T[], f: (x: T) => R): R[] {
+  let all: R[] = []
+  for (const x of xs) all.push(f(x))
+  return all
+}
+
 test 'generics' {
   const xs: u32[] = [1, 2, 1]
   assert countOf(xs, 1) == 2
+  assert each(xs, x => `${x}!`) == ['1!', '2!', '1!']
 }
 ```
 
@@ -222,7 +279,9 @@ test 'lanes' {
 ```
 
 `f32[N][]` is an array of those. A mask is not a condition: say `any` or `all`.
-At most 32 lanes.
+At most 64 lanes.
+
+`max(hit ? keys : 0)` looks at the lanes only if some of them hit.
 
 ## `soa`
 
@@ -244,20 +303,38 @@ test 'columns' {
 }
 ```
 
-## Rust
+## Files
 
-`import` names Rust things, and `` rust`...` `` is Rust in place. Kome checks
-nothing about them and leaves that to `rustc`. Going the other way, `export`
-makes an ordinary `pub` item with Rust's spelling: `highestUnder` is
-`highest_under`.
+`import { a, b as c } from './other'` reaches what another file marks `export`.
+Arrays, text, `Map`, `Set` and mathematics are there without asking. The rest of
+the library is imported: `std/fs` and `std/time`.
 
 ```kome
-import { Duration } from 'std/time'
+import { readText } from 'std/fs'
 
-test 'rust' {
-  const wait = Duration.fromMillis(1500)
-  assert wait.asSecs() == 1
-  const n: u32 = rust`u32::from_str_radix("ff", 16).unwrap()`
-  assert n == 255
+test 'files' {
+  assert (readText('/nowhere') ?? 'nothing') == 'nothing'
 }
 ```
+
+## C
+
+`extern function` is a function of C's. An array or a string goes as where its
+bytes are, so say how many there are too. Nobody checks what is on the other
+side.
+
+```kome
+extern function abs(n: i32): i32
+extern function memchr(bytes: u8[], byte: i32, count: usize): u64
+
+test 'c' {
+  const text = 'rice'.bytes()
+  assert abs(-3) == 3
+  assert memchr(text, 99, text.length) != 0     // 99 is a c
+}
+```
+
+The other way, `kome build FILE.kome --lib` writes a static library and a header.
+`export` decides what is in it: numbers go as they are, plain types as structs,
+arrays and strings as a pointer and a length, and a class as a handle with a
+`_new` and a `_free`.

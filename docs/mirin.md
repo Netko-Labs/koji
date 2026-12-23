@@ -6,6 +6,10 @@ Kome, tests included, and about 120 of Rust around them, where there were about
 425. The API and its tests are the same. It lives on mirin's branch
 `experiment/lang-kernels`, not on `main`.
 
+That branch still has what Kome v0 made of the kernel, which was Rust. The two
+tables below were measured with it. Kome writes machine code itself now, and
+mirin has not been linked with that yet.
+
 ## The kernel alone
 
 Recorded from the real host, then replayed against both. All 267,270 answers
@@ -39,31 +43,41 @@ small cannot make a frame feel faster, however fast it gets.
 
 ## Whose win it is
 
-The design's: nothing searches for a place to insert. The same tree written in
-five ways, on the same frames, with the same 267,270 answers. Nanoseconds an
-insert, median, on a Ryzen AI 9 HX 370:
+The design's first: nothing searches for a place to insert. The same tree written
+in several ways, on the same frames, with the same 267,270 answers. Nanoseconds
+an insert, median, on a Ryzen AI 9 HX 370:
 
-| | small updates | scrolling | everything | small scenes |
+| For any x86-64 | small updates | scrolling | everything | small scenes |
 | --- | --- | --- | --- | --- |
-| sumi's tree | 191 | 215 | 249 | 51 |
-| Rust, an array of structs | 60 | 66 | 72 | 18 |
-| Rust, columns, no `unsafe` | 58 | 62 | 72 | 27 |
-| Rust, SSE2 intrinsics | 44 | 48 | 54 | 24 |
-| Kome, as it is | 66 | 72 | 82 | 30 |
-| Kome, one line changed | 48 | 53 | 59 | 25 |
-| Blood v0.0.19 | 63 | 66 | 75 | 31 |
-| Blood, for x86-64-v3 | 50 | 54 | 60 | 26 |
+| sumi's tree | 190 | 213 | 248 | 52 |
+| Rust, an array of structs | 63 | 68 | 74 | 19 |
+| Rust, columns, no `unsafe` | 58 | 62 | 72 | 26 |
+| Rust, SSE2 intrinsics | 44 | 47 | 53 | 24 |
+| Blood v0.0.19 | 62 | 66 | 75 | 31 |
+| Kome v0, through Rust | 66 | 72 | 82 | 30 |
+| **Kome** | 46 | 50 | 55 | 24 |
 
-All but the last are for baseline x86-64. Blood targets v3 unless told not to,
-and checks integer overflow, which the others do not. v3 moves the others by a
-few percent.
+| For x86-64-v3 | small updates | scrolling | everything | small scenes |
+| --- | --- | --- | --- | --- |
+| Rust, an array of structs | 64 | 69 | 77 | 18 |
+| Rust, SSE2 intrinsics | 42 | 46 | 50 | 22 |
+| Blood v0.0.19 | 51 | 54 | 61 | 26 |
+| **Kome** | 38 | 41 | 45 | 21 |
 
-So the kernel as it is loses to plain Rust. The line is `max(hit ? keys : 0)`,
-which reads well and runs slowly, on v3 too. Why is still to be found.
-`for (const lane of hit) best = max(best, keys[lane])` is the fast way to say it
-until the compiler makes them the same.
+- The `.kome` is the same file in both Kome rows, 116 lines, 29 of them tests.
+- Kome and Blood check integer overflow here, and the Rust ones do not.
+- The intrinsics are four lanes wide on v3 too. Written again for eight they would
+  be faster.
+- On small scenes, with a few rects to a tree, plain structs win.
+- Blood's baseline row is sometimes a quarter slower, from one start of the same
+  program to the next. This is its better one.
 
-The harness and the other four versions were for this comparison and are not kept
+What made the difference was `max(hit ? keys : 0)`. It read well and ran slowly:
+each block waited for the one before to compare all its lanes, though most hit
+nothing. Now the compiler asks first if any lane hit, and the processor guesses
+that none did and goes on. In v0 that was `rustc`'s to decide.
+
+The harness and the other versions were for this comparison and are not kept
 here.
 
 ## Next
