@@ -63,6 +63,11 @@ impl Checker<'_> {
             }
             ExprKind::Try(of) => self.try_expr(of, want, line),
             ExprKind::Unwrap(of) => self.unwrap(of, want, line),
+            ExprKind::Element(_) => fail_with(
+                line,
+                "an element is shown where it stands, and this is not between tags",
+                "return it from a function that gives an `Element`, of 'std/ui'",
+            ),
         }
     }
 

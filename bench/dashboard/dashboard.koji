@@ -1,0 +1,49 @@
+// From an event to the patch the host is sent, on the wall of
+// `examples/dashboard.koji`: 2500 cards, 15000 elements.
+
+import { readEvent } from 'std/event'
+import { Ui, hear, show } from 'std/ui'
+import { now } from 'std/time'
+import { Dashboard } from '../../examples/dashboard'
+
+const TIMES = 400
+
+function middle(mut times: f64[]): f64 {
+  times.sort()
+  return times[times.length / 2]
+}
+
+function race(name: string, mut app: Dashboard, mut ui: Ui, lines: string[]) {
+  let times: f64[] = []
+  let bytes: usize = 0
+  for (const i of 0..TIMES) {
+    const start = now()
+    hear(mut app, mut ui, readEvent(lines[i % lines.length]))
+    times.push(now() - start)
+    bytes = ui.sent().length
+  }
+  console.log(`${name}: ${middle(mut times)} ms, ${bytes} bytes`)
+}
+
+function main() {
+  let app = Dashboard.sized(100, 25)
+  let firsts: f64[] = []
+  for (const _ of 0..20) {
+    let ui = new Ui()
+    const start = now()
+    show(mut app, mut ui)
+    firsts.push(now() - start)
+  }
+  let ui = new Ui()
+  show(mut app, mut ui)
+  console.log(`first: ${middle(mut firsts)} ms, ${ui.sent().length} bytes`)
+  const typed = ['a', 'ab'].map(text => `{"nodeId":"4","type":"change","value":"${text}"}`)
+  race('type', mut app, mut ui, typed)
+  race('grow', mut app, mut ui, [press(7)])
+  race('select', mut app, mut ui, [press(10)])
+  race('layout', mut app, mut ui, [press(6)])
+}
+
+function press(id: u32): string {
+  return `{"nodeId":"${id}","type":"press","ctrl":false,"alt":false,"shift":false,"meta":false}`
+}

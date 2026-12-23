@@ -8,6 +8,7 @@ mod cpus;
 mod diag;
 mod driver;
 mod hir;
+mod jsx;
 mod lexer;
 mod llvm;
 mod own;

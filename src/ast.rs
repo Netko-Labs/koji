@@ -130,7 +130,10 @@ pub enum Cond {
 pub enum Pattern {
     Name(String),
     Tuple(Vec<Pattern>),
-    Object(Vec<String>),
+    /// Each field, and what it is called from here on.
+    Object(Vec<(String, String)>),
+    /// `xs.map((mut x) => <view/>)`: only there, where it becomes a loop.
+    Mut(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +184,23 @@ pub enum ExprKind {
     Move(Box<Expr>),
     Try(Box<Expr>),
     Unwrap(Box<Expr>),
+    /// Rewritten before anything is checked, where a function gives an
+    /// `Element`. Anywhere else it is a mistake.
+    Element(Box<Element>),
+}
+
+/// `<view gap={2}>…</view>`. A fragment, `<>…</>`, has no name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Element {
+    pub name: String,
+    pub props: Vec<(String, Expr)>,
+    pub inside: Vec<Inside>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Inside {
+    Text(String),
+    Code(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]

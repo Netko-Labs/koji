@@ -1,0 +1,142 @@
+// A wall of cards under a field, a banner and a layout switch: mirin's stress
+// bench, tag for tag. `koji run examples/dashboard.koji` opens it, with mirin's
+// `mirin-metal-host` on the PATH.
+
+import { Element } from 'std/ui'
+import { run } from 'std/window'
+
+type Mode = 'plain' | 'scroll' | 'wide'
+
+const PER_COLUMN = 12
+
+class Card {
+  index: usize
+  selected: bool
+
+  render(): Element {
+    return (
+      <view
+        width={44}
+        padding={4}
+        gap={2}
+        cornerRadius={6}
+        borderWidth={1}
+        borderColor={this.selected ? '#3b82f6' : '#27272a'}
+        background={this.selected ? '#1e3a8a' : '#18181b'}
+        hoverBackground="#27272a"
+        onPress={() => this.selected = !this.selected}
+      >
+        <view direction="row" justify="between">
+          <text size={9} color="#a1a1aa">#{this.index}</text>
+          <view width={6} height={6} cornerRadius={3} background="#22c55e" />
+        </view>
+        <text size={11} color="#f4f4f5">{this.index * 7919 % 1000}</text>
+      </view>
+    )
+  }
+}
+
+export class Dashboard {
+  rows: usize
+  cols: usize
+  cards: Card[]
+  query: string
+  tall: bool
+  mode: Mode = 'plain'
+
+  static sized(rows: usize, cols: usize): Dashboard {
+    let app = new Dashboard()
+    app.rows = rows
+    app.cols = cols
+    app.cards = [Card({ index, selected: false }) for index of 0..rows * cols]
+    return app
+  }
+
+  render(): Element {
+    return (
+      <view flex={1} background="#09090b" padding={8} gap={8}>
+        <view direction="row" gap={8} align="center">
+          <text color="#f4f4f5" size={14}>
+            stress {this.rows}×{this.cols}
+          </text>
+          <input
+            value={this.query}
+            width={240}
+            height={24}
+            color="#f4f4f5"
+            background="#18181b"
+            onChange={text => this.query = text}
+          />
+          <text color="#a1a1aa" size={12}>{this.query.length} chars</text>
+          <view width={12} height={12} background="#52525b" onPress={() => this.turn()} />
+        </view>
+        {this.body()}
+      </view>
+    )
+  }
+
+  private body(): Element {
+    return match (this.mode) {
+      'wide' => (
+        <view flex={1} scrollX>
+          <view direction="row" gap={2} align="start">
+            {this.columns()}
+          </view>
+        </view>
+      ),
+      'scroll' => (
+        <view flex={1} gap={8} scroll>
+          {this.banner()}
+          <view gap={2}>{this.grid()}</view>
+        </view>
+      ),
+      'plain' => (
+        <>
+          {this.banner()}
+          <view flex={1} gap={2} clip>{this.grid()}</view>
+        </>
+      ),
+    }
+  }
+
+  private banner(): Element {
+    return (
+      <view
+        height={this.tall ? 40 : 12}
+        cornerRadius={4}
+        background="#3f3f46"
+        onPress={() => this.tall = !this.tall}
+      />
+    )
+  }
+
+  private grid(): Element {
+    return (0..this.rows).map(row => (
+      <view key={row} direction="row" gap={2}>
+        {this.cards[row * this.cols:(row + 1) * this.cols].map((mut card) => card.render())}
+      </view>
+    ))
+  }
+
+  private columns(): Element {
+    const count = this.cards.length
+    return (0..(count + PER_COLUMN - 1) / PER_COLUMN).map(column => (
+      <view key={column} gap={2}>
+        {this.cards[column * PER_COLUMN:min((column + 1) * PER_COLUMN, count)]
+          .map((mut card) => card.render())}
+      </view>
+    ))
+  }
+
+  private turn() {
+    this.mode = match (this.mode) {
+      'plain' => 'scroll',
+      'scroll' => 'wide',
+      'wide' => 'plain',
+    }
+  }
+}
+
+function main() {
+  run(Dashboard.sized(100, 25), title: 'A wall of cards', width: 1200, height: 800)
+}

@@ -14,6 +14,7 @@ mod exports;
 mod exprs;
 mod finish;
 mod index;
+mod inputs;
 mod items;
 mod iter;
 mod lanes;

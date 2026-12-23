@@ -1,0 +1,134 @@
+// What the host is sent, written as it is found: a whole tree, or a line of
+// changes to the one it has. `docs/metal.md` in mirin says how it reads them.
+
+const OPENS: u8 = 91
+const QUOTE: u8 = 34
+const BACKSLASH: u8 = 92
+const HEX = '0123456789abcdef'
+
+export class Patch {
+  out: string
+  changes: usize = 0
+  // Whether what is being written is all new to the host, down to the last
+  // element. One inside another is then written there, and is no change.
+  fresh: bool = false
+  // The id of the element being written.
+  id: u32 = 0
+
+  clear() {
+    this.out.clear()
+    this.changes = 0
+  }
+
+  finish() {
+    if (this.changes > 0) this.out.append(']}')
+    if (this.out.length > 0) this.out.append('\n')
+  }
+
+  private change() {
+    this.out.append(this.changes == 0 ? '{"patch":[' : ',')
+    this.changes += 1
+  }
+
+  set(id: u32) {
+    this.change()
+    this.out.append(`{"op":"set","id":"${id}","node":`)
+    this.id = id
+  }
+
+  insert(id: u32, parent: u32, before: u32 | null) {
+    this.change()
+    this.out.append(`{"op":"insert","parent":"${parent}"`)
+    if (const next = before) this.out.append(`,"before":"${next}"`)
+    this.out.append(',"node":')
+    this.id = id
+  }
+
+  // One more inside an element that is itself new.
+  add(id: u32) {
+    const last = this.out.bytes().last() ?? OPENS
+    if (last != OPENS) this.out.append(',')
+    this.id = id
+  }
+
+  move(id: u32, parent: u32, before: u32 | null) {
+    this.change()
+    this.out.append(`{"op":"move","id":"${id}","parent":"${parent}"`)
+    if (const next = before) this.out.append(`,"before":"${next}"`)
+    this.out.append('}')
+  }
+
+  remove(id: u32) {
+    this.change()
+    this.out.append(`{"op":"remove","id":"${id}"}`)
+  }
+
+  // `text` ends where the element's id goes.
+  head(text: string) {
+    this.out.append(text)
+    this.out.append(`${this.id}"`)
+  }
+
+  raw(text: string) {
+    this.out.append(text)
+  }
+
+  // After the props of an element with others inside. The host keeps the ones
+  // it has when it is told of the element alone.
+  inside() {
+    this.out.append(this.fresh ? '},"children":[' : '},"children":[]}}')
+  }
+
+  // After the last one inside. `more` is whether what is around it is new too.
+  closes(more: bool) {
+    this.out.append(more ? ']}' : ']}}')
+  }
+
+  ends(text: string) {
+    this.out.append(text)
+    if (!this.fresh) this.out.append('}')
+  }
+
+  // The host reads no NaN and no infinity, so the prop is left out.
+  number<T extends Number>(name: string, value: T | null) {
+    if (const n = value) {
+      if (n - n == 0) this.out.append(`${name}${n}`)
+    }
+  }
+
+  flag(name: string, value: bool | null) {
+    if (const on = value) this.out.append(`${name}${on}`)
+  }
+
+  string(name: string, value: string | null) {
+    if (const text = value) {
+      this.out.append(name)
+      this.out.append('"')
+      this.escaped(text)
+      this.out.append('"')
+    }
+  }
+
+  kind<T>(name: string, value: T | null) {
+    if (const kind = value) this.string(name, `${kind}`)
+  }
+
+  words<T>(before: string, value: T | null) {
+    this.out.append(before)
+    if (const some = value) this.escaped(`${some}`)
+  }
+
+  private escaped(text: string) {
+    let from: usize = 0
+    for (const [i, byte] of text.bytes().entries()) {
+      if (byte < 32 || byte == QUOTE || byte == BACKSLASH) {
+        this.out.append(text[from:i])
+        this.out.append('\\u00')
+        this.out.append(HEX[byte / 16:byte / 16 + 1])
+        this.out.append(HEX[byte % 16:byte % 16 + 1])
+        from = i + 1
+      }
+    }
+    this.out.append(text[from:])
+  }
+}

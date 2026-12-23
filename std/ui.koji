@@ -1,0 +1,389 @@
+// What JSX is written out as. A function that gives an Element tells a Ui
+// what it shows, in order. The Ui follows along in what the host already has
+// and writes down only what is new: there is no tree to build and compare.
+
+import { Event } from 'std/event'
+import { Patch } from 'std/patch'
+
+export type Element = {}
+
+// What `open` says. See `src/jsx/views.rs`.
+const SAME = 0
+const NEWS = 1
+const ELSEWHERE = 2
+const HEARD = 3
+
+const NONE = usize.MAX
+const KEYED: u64 = 1 << 63
+
+// What the host has, parents before children: `end` is where the next one
+// that is not inside starts. `name` is the tag in the source and its key,
+// `sum` a number of all it says, `inputs` one of all that went into the
+// component it is the whole of, and `rank` where it stood before.
+type Node = { name: u64, sum: u64, inputs: u64, end: usize, id: u32, rank: u32 }
+
+// Where the elements around this one were.
+type Level = {
+  node: usize,
+  at: usize,
+  stop: usize,
+  from: usize,
+  scope: u64,
+  fresh: bool,
+  moved: bool,
+}
+
+export function mixed<T>(value: T | null, so_far: u64): u64 {
+  return __hash(value, so_far)
+}
+
+export class Ui {
+  patch: Patch
+  event: Event = {}
+  // An event has been heard, and nothing after it matters.
+  done: bool = false
+  // The key of the next element, mixed.
+  scope: u64 = 0
+
+  nodes: Node[]
+  // Written only once something is not where it was: until then `nodes` is
+  // both what the host has and what is shown.
+  next: Node[]
+  still: bool = false
+  levels: Level[]
+  // Elements passed over on the way to a later one, which may still come.
+  passed: usize[]
+  from: usize = 0
+  ids: u32 = 1
+
+  // The next element the host has here, and where they end.
+  at: usize = 0
+  stop: usize = 0
+  moved: bool = false
+
+  // What went into the component whose element is next.
+  inputs: u64 = 0
+
+  // The element an event is for, while its handler is looked for.
+  asked: usize = NONE
+
+  begin() {
+    this.next.clear()
+    this.levels.clear()
+    this.passed.clear()
+    this.from = 0
+    this.scope = 0
+    this.moved = false
+    this.done = false
+    this.asked = NONE
+    this.at = 0
+    this.stop = this.nodes.length
+    this.patch.fresh = this.nodes.length == 0
+    this.still = !this.patch.fresh
+    this.patch.clear()
+  }
+
+  finish() {
+    if (this.still && this.at < this.stop) this.part()
+    if (this.next.length == 0 && !this.still) {
+      this.forget()
+      this.next.push({ name: 0, sum: 0, inputs: 0, id: 0, end: 1, rank: 0 })
+      this.patch.raw('{"type":"view","props":{"id":"0"},"children":[]}')
+    }
+    this.patch.finish()
+    if (this.still) return
+    const before = move this.nodes
+    this.nodes = move this.next
+    this.next = move before
+  }
+
+  // What the host has to hear. Empty when nothing changed.
+  sent(): view string {
+    return this.patch.out
+  }
+
+  // The host has nothing, or has lost track: what comes next is all of it.
+  forget() {
+    this.nodes.clear()
+    this.patch.clear()
+    this.at = 0
+    this.stop = 0
+    this.patch.fresh = true
+    this.still = false
+  }
+
+  // From here on it is not as it was, which up to here it is.
+  private part() {
+    this.still = false
+    this.next.append(this.nodes[:this.at])
+    for (mut [i, node] of this.next.entries()) node.rank = u32(i) * 2
+  }
+
+  // Whether something shown now is to hear of this. Showing it all again then
+  // runs the handler, and changes nothing the host has.
+  listen(event: Event): bool {
+    for (const [i, node] of this.nodes.entries()) {
+      if (node.id == event.node) {
+        this.begin()
+        this.event = event
+        this.asked = i
+        return true
+      }
+    }
+    return false
+  }
+
+  keyed(sum: u64): u64 {
+    const before = this.scope
+    this.scope = hashWord(sum, before) | KEYED
+    return before
+  }
+
+  // Whether a component is shown as it is already: nothing goes into it that
+  // did not the last time. While looking for a handler, whether it has none.
+  same(site: u64, inputs: u64): bool {
+    const at = this.at
+    if (at < this.stop && this.nodes[at].name == site ^ this.scope) {
+      const { inputs: before, end } = this.nodes[at]
+      if (this.asked != NONE) {
+        if (at <= this.asked < end) return false
+        this.at = end
+        return true
+      }
+      if (inputs == before && inputs != 0) {
+        if (!this.still) this.carry(at, end)
+        this.at = end
+        return true
+      }
+      if (this.still) {
+        this.nodes[at].inputs = inputs
+        return false
+      }
+    }
+    this.inputs = inputs
+    return false
+  }
+
+  private carry(at: usize, end: usize) {
+    const here = this.next.length
+    this.next.append(this.nodes[at:end])
+    for (mut node of this.next[here:]) node.end = node.end - at + here
+    this.next[here].rank = u32(at) * 2
+  }
+
+  open(site: u64, sum: u64): u8 {
+    const { at, stop, scope } = this
+    if (this.still && this.asked == NONE && at < stop) {
+      const { name, sum: before, end } = this.nodes[at]
+      if (name == site ^ scope && before == sum) {
+        this.levels.push({ node: at, at: end, stop, scope, from: 0, fresh: false, moved: false })
+        this.at = at + 1
+        this.stop = end
+        this.scope = 0
+        return SAME
+      }
+    }
+    return this.opens(site, sum)
+  }
+
+  private opens(site: u64, sum: u64): u8 {
+    if (this.asked != NONE) return this.ask(site)
+    const { from, scope } = this
+    const fresh = this.patch.fresh
+    const [was, state] = this.meet(site ^ scope, sum)
+    const node = this.still ? was : this.next.length - 1
+    this.levels.push({ node, at: this.at, stop: this.stop, from, scope, fresh, moved: this.moved })
+    this.scope = 0
+    this.moved = false
+    this.from = this.passed.length
+    this.patch.fresh = was == NONE
+    this.at = this.patch.fresh ? 0 : was + 1
+    this.stop = this.patch.fresh ? 0 : this.nodes[was].end
+    return state
+  }
+
+  // An element with none inside.
+  leaf(site: u64, sum: u64): u8 {
+    const at = this.at
+    if (this.still && this.asked == NONE && at < this.stop) {
+      const { name, sum: before } = this.nodes[at]
+      if (name == site ^ this.scope && before == sum) {
+        this.at = at + 1
+        return SAME
+      }
+    }
+    if (this.asked != NONE) return this.ask(site)
+    const [_, state] = this.meet(site ^ this.scope, sum)
+    return state
+  }
+
+  close() {
+    if (this.at < this.stop || !this.still) return this.closes()
+    const { at, stop, scope } = this.levels.pop()!
+    this.at = at
+    this.stop = stop
+    this.scope = scope
+  }
+
+  private closes() {
+    if (this.asked != NONE) return
+    if (this.still) this.part()
+    if (this.at < this.stop || this.from < this.passed.length) this.drop()
+    const { node, at, stop, from, scope, fresh, moved } = this.levels.pop()!
+    if (this.moved) this.arrange(node)
+    this.next[node].end = this.next.length
+    if (this.patch.fresh) this.patch.closes(fresh)
+    this.at = at
+    this.stop = stop
+    this.from = from
+    this.scope = scope
+    this.patch.fresh = fresh
+    this.moved = moved
+  }
+
+  // Where the host has this element, if it does. Either way it is next.
+  private meet(name: u64, sum: u64): [usize, u8] {
+    let was = this.at
+    if (was < this.stop && this.nodes[was].name == name) {
+      this.at = this.nodes[was].end
+    } else {
+      if (this.still) this.part()
+      was = this.find(name)
+      if (was == NONE) {
+        this.insert(name, sum)
+        return [NONE, NEWS]
+      }
+    }
+    const { id, sum: before } = this.nodes[was]
+    if (this.still) {
+      this.nodes[was].sum = sum
+    } else {
+      const inputs = this.inputs
+      this.next.push({ name, sum, inputs, id, end: this.next.length + 1, rank: u32(was) * 2 })
+      this.inputs = 0
+    }
+    if (before == sum) return [was, SAME]
+    this.patch.set(id)
+    return [was, NEWS]
+  }
+
+  private insert(name: u64, sum: u64) {
+    if (this.levels.length == 0) {
+      if (this.next.length > 0) panic('an app shows one element, and this one shows more')
+      this.forget()
+    }
+    const id = this.ids
+    const before = this.at < this.stop ? this.nodes[this.at].id : null
+    if (this.patch.fresh) this.patch.add(id) else this.patch.insert(id, this.next[this.levels[-1].node].id, before)
+    // Between the one it goes before and the one before that.
+    const rank = this.at < this.stop ? u32(this.at) * 2 - 1 : u32.MAX
+    const inputs = this.inputs
+    this.next.push({ name, sum, inputs, id, end: this.next.length + 1, rank })
+    this.inputs = 0
+    this.ids += 1
+  }
+
+  // Not the next one the host has here, but maybe one before or after it.
+  private find(name: u64): usize {
+    for (const i of this.from..this.passed.length) {
+      const was = this.passed[i]
+      if (was != NONE && this.nodes[was].name == name) {
+        this.passed[i] = NONE
+        this.moved = true
+        return was
+      }
+    }
+    let ahead = this.at
+    while (ahead < this.stop) {
+      const end = this.nodes[ahead].end
+      if (this.nodes[ahead].name == name) {
+        while (this.at < ahead) {
+          this.passed.push(this.at)
+          this.at = this.nodes[this.at].end
+        }
+        this.at = end
+        return ahead
+      }
+      ahead = end
+    }
+    return NONE
+  }
+
+  // What the host still has in here and is no longer shown.
+  private drop() {
+    while (this.at < this.stop) {
+      this.passed.push(this.at)
+      this.at = this.nodes[this.at].end
+    }
+    for (const i of this.from..this.passed.length) {
+      const was = this.passed[i]
+      if (was != NONE) this.patch.remove(this.nodes[was].id)
+    }
+    this.passed.truncate(this.from)
+  }
+
+  // Moves as few as it takes: the longest run already in order stays.
+  private arrange(parent: usize) {
+    let kids: usize[] = []
+    let at = parent + 1
+    while (at < this.next.length) {
+      kids.push(at)
+      at = this.next[at].end
+    }
+    // For a run of each length, the kid that ends it soonest.
+    let ends: usize[] = []
+    let before: usize[] = []
+    for (const [i, kid] of kids.entries()) {
+      const rank = this.next[kid].rank
+      let low: usize = 0
+      let high = ends.length
+      while (low < high) {
+        const middle = (low + high) / 2
+        if (this.next[kids[ends[middle]]].rank <= rank) low = middle + 1 else high = middle
+      }
+      before.push(low > 0 ? ends[low - 1] : NONE)
+      if (low == ends.length) ends.push(i) else ends[low] = i
+    }
+    let stays = ends.length > 0 ? ends[-1] : NONE
+    for (const back of 0..kids.length) {
+      const i = kids.length - 1 - back
+      if (i == stays) {
+        stays = before[i]
+      } else {
+        const next = back > 0 ? this.next[kids[i + 1]].id : null
+        this.patch.move(this.next[kids[i]].id, this.next[parent].id, next)
+      }
+    }
+  }
+
+  // The way to the element an event is for, past all that is not around it.
+  // What is shown hangs on nothing but the app, so it is as it was.
+  private ask(site: u64): u8 {
+    const { at, asked } = this
+    if (this.done || at >= this.stop || this.nodes[at].name != site ^ this.scope) return ELSEWHERE
+    const end = this.nodes[at].end
+    this.at = end
+    if (at == asked) {
+      this.done = true
+      return HEARD
+    }
+    if (asked < at || asked >= end) return ELSEWHERE
+    this.at = at + 1
+    this.stop = end
+    this.scope = 0
+    return SAME
+  }
+}
+
+// Shows `app` as it is now, and `ui.sent()` is what the host has to hear.
+export function show<App>(mut app: App, mut ui: Ui) {
+  ui.begin()
+  app.render(__ui: mut ui)
+  ui.finish()
+}
+
+// Tells `app` that something happened, and shows what became of it.
+export function hear<App>(mut app: App, mut ui: Ui, event: Event) {
+  if (ui.listen(event)) app.render(__ui: mut ui)
+  show(mut app, mut ui)
+}

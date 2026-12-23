@@ -114,7 +114,10 @@ impl Checker<'_> {
         let mut locals = Vec::new();
         let (body, ()) = self.block(|s| {
             for (i, ty) in params.iter().enumerate() {
-                let ty = s.param_ty(ty, Mode::Borrow);
+                let ty = match ty {
+                    Ty::MutRef(_) => ty.clone(),
+                    ty => s.param_ty(ty, Mode::Borrow),
+                };
                 let local = s.local("", ty, false, line);
                 locals.push(local);
                 if let Some(pattern) = names.get(i) {
@@ -178,7 +181,10 @@ impl Checker<'_> {
         }
         let mut given = Vec::new();
         for (arg, ty) in args.iter().zip(&params) {
-            given.push(self.argument(&arg.value, Mode::Borrow, ty, false)?);
+            given.push(match ty {
+                Ty::MutRef(of) => self.argument(&arg.value, Mode::Mut, of, false)?,
+                ty => self.argument(&arg.value, Mode::Borrow, ty, false)?,
+            });
         }
         Ok(Expr::new(Kind::CallClosure(f.boxed(), given), ret, line))
     }

@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::ast::Item;
 use crate::diag::{Diag, Res, fail, fail_with};
+use crate::jsx;
 use crate::parser::parse;
 
 /// Seen by every file without an import.
@@ -23,6 +24,11 @@ const IMPORTED: &[(&str, &str)] = &[
     ("std/big", include_str!("../std/big.koji")),
     ("std/fs", include_str!("../std/fs.koji")),
     ("std/time", include_str!("../std/time.koji")),
+    ("std/ui", include_str!("../std/ui.koji")),
+    ("std/tags", include_str!("../std/tags.koji")),
+    ("std/window", include_str!("../std/window.koji")),
+    ("std/patch", include_str!("../std/patch.koji")),
+    ("std/event", include_str!("../std/event.koji")),
     ("std/test", include_str!("../std/test.koji")),
 ];
 
@@ -95,7 +101,8 @@ impl Program {
     /// each other.
     fn add(&mut self, path: &str, source: &str, file: Option<PathBuf>) -> Result<usize, String> {
         let at = self.modules.len();
-        let items = parse(source).map_err(|d| d.render(path, source))?;
+        let mut items = parse(source).map_err(|d| d.render(path, source))?;
+        jsx::lower(&mut items, at).map_err(|d| d.render(path, source))?;
         let mut names = HashMap::new();
         let mut exports = HashMap::new();
         for item in &items {

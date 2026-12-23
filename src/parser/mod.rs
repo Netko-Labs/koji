@@ -1,3 +1,4 @@
+mod elements;
 mod exprs;
 mod items;
 mod primary;
@@ -9,7 +10,7 @@ use crate::diag::{Res, fail};
 use crate::lexer::{Tok, Token, lex};
 
 pub fn parse(source: &str) -> Res<Vec<Item>> {
-    let mut parser = Parser { tokens: lex(source, 1)?, at: 0 };
+    let mut parser = Parser { tokens: lex(source)?, at: 0 };
     let mut items = Vec::new();
     while parser.tok() != &Tok::Eof {
         items.push(parser.item()?);
@@ -102,6 +103,7 @@ impl Parser {
             Tok::Str(s) => format!("'{s}'"),
             Tok::Punct(p) => format!("`{p}`"),
             Tok::Template(_) => "a template".into(),
+            Tok::Tag(tag) => format!("`<{}>`", tag.name),
             Tok::Eof => "the end of the file".into(),
         }
     }

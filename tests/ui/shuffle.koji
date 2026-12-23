@@ -1,0 +1,144 @@
+// An app that changes at random. After each change: what the host is told,
+// then all of it as somebody who never saw it before would be told.
+
+import { Direction } from 'std/tags'
+import { Element, Ui, show } from 'std/ui'
+
+const ROUNDS = 3000
+const MOST = 10
+
+
+
+class Dice {
+  state: u64 = 0x9e3779b97f4a7c15
+
+  roll(sides: usize): usize {
+    this.state = this.state ^ this.state << 13
+    this.state = this.state ^ this.state >> 7
+    this.state = this.state ^ this.state << 17
+    return usize(this.state % u64(sides))
+  }
+}
+
+class Row {
+  id: u32
+  title: string
+  size: f32
+  open: bool
+  parts: u32[]
+
+  render(even: bool): Element {
+    const wide = this.size > 3
+    return (
+      <view gap={this.size} background={even ? '#111' : null} width={wide ? 40 : null}>
+        <text size={this.size} color="#fff">{this.id}: {this.title}</text>
+        {this.open && <Parts parts={this.parts} />}
+        {this.open || wide ? <text>open "{this.parts.length}"</text> : <view fill />}
+      </view>
+    )
+  }
+}
+
+// Told apart by where they are, for want of a key.
+function Parts(parts: u32[]): Element {
+  return (
+    <>
+      {<text>{part}</text> for part of parts if part % 5 != 0}
+      {parts.length > 2 && <Badge text="many" count={u32(parts.length)} />}
+    </>
+  )
+}
+
+function Badge(text: string, count: u32): Element {
+  const loud = count > 3
+  return <view direction="row"><text italic={loud}>{text}</text><Dot on={loud} /></view>
+}
+
+function Dot(on: bool): Element {
+  if (!on) return null
+  return <view width={6} height={6} background="#0f0" />
+}
+
+function Panel(title: string, children: Element): Element {
+  return (
+    <view padding={4}>
+      <text>{title}</text>
+      {children}
+    </view>
+  )
+}
+
+class App {
+  rows: Row[]
+  look: Direction = 'row'
+  note: string | null
+  split: bool
+
+  render(): Element {
+    return (
+      <view direction={this.look} grow={this.split ? 1 : 0.5}>
+        {this.note != null && <text>{this.note}</text>}
+        <Panel title={this.split ? 'two' : 'one'}>
+          {this.rows.map((row, i) => <Keyed row={row} key={row.id} even={i % 2 == 0} />)}
+        </Panel>
+        {match (this.look) {
+          'row' => <view key="row"><Dot on /></view>,
+          'column' => null,
+        }}
+        {this.split && this.rows.map(row => {
+          if (row.open) return null
+          return <><text key={row.id}>{row.title}</text><Dot on={row.size > 2} /></>
+        })}
+      </view>
+    )
+  }
+}
+
+function Keyed(row: Row, even: bool): Element {
+  return row.render(even)
+}
+
+function change(mut app: App, mut dice: Dice, mut ids: u32) {
+  const count = app.rows.length
+  const kind = dice.roll(12)
+  if (kind < 3 && count < MOST) {
+    ids += 1
+    const title = ['a "b"', 'c\\d', 'é\n', ''][dice.roll(4)]
+    const size = f32(dice.roll(12)) / 2
+    const open = dice.roll(2) == 0
+    app.rows.insert(dice.roll(count + 1), Row({ id: ids, title, size, open, parts: [] }))
+  } else if (kind == 3) {
+    app.look = app.look == 'row' ? 'column' : 'row'
+  } else if (kind == 4) {
+    app.note = dice.roll(2) == 0 ? null : `${dice.roll(3)}`
+  } else if (kind == 5) {
+    app.split = !app.split
+  } else if (kind > 5 && count > 0) {
+    const at = dice.roll(count)
+    match (kind) {
+      6 | 7 => { app.rows.remove(at) },
+      8 => {
+        const row = app.rows.remove(at)
+        app.rows.insert(dice.roll(count), row)
+      },
+      9 => { for (const i of 0..count) app.rows.swap(i, dice.roll(count)) },
+      10 => app.rows[at].open = !app.rows[at].open,
+      _ => { if (dice.roll(4) == 0) app.rows[at].parts.clear() else app.rows[at].parts.push(u32(dice.roll(9))) },
+    }
+  }
+}
+
+function main() {
+  let dice = new Dice()
+  let app = new App()
+  let ui = new Ui()
+  let ids: u32 = 0
+  for (const round of 0..ROUNDS) {
+    if (round > 0) change(mut app, mut dice, mut ids)
+    show(mut app, mut ui)
+    console.log(ui.sent().trimEnd())
+    let stranger = new Ui()
+    show(mut app, mut stranger)
+    console.log(stranger.sent().trimEnd())
+  }
+}

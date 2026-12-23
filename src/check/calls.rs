@@ -6,6 +6,7 @@ use super::unify::VarKind;
 use super::{Binding, Checker, FunDecl};
 use crate::ast::{self, Arg, ExprKind, Mode};
 use crate::diag::{Res, fail, fail_with};
+use crate::jsx::UI;
 use crate::hir::{Callee, Expr, Kind};
 use crate::types::Ty;
 use std::rc::Rc;
@@ -178,6 +179,10 @@ impl Checker<'_> {
             if let Some(given) = &arg.name
                 && sig.params.iter().all(|p| p.name != *given)
             {
+                if given == UI {
+                    let message = format!("`{name}` does not give an Element");
+                    return fail_with(line, message, "text goes in a tag of its own: `<text>…</text>`");
+                }
                 return fail(line, format!("`{name}` has no parameter `{given}`"));
             }
         }
@@ -204,6 +209,10 @@ impl Checker<'_> {
                     let value = self.elsewhere(decl.module, subst, |s| s.value(default, &ty))?;
                     let value = Expr { line, ..value };
                     if param.mode == Mode::Borrow { self.lend(value, &ty)? } else { value }
+                }
+                (None, None) if param.name == UI => {
+                    let message = format!("`{name}` gives an Element, and nothing here shows it");
+                    return fail_with(line, message, format!("return it, or write `{{{name}(…)}}` between tags"));
                 }
                 (None, None) => return fail(line, format!("`{name}` also needs `{}`", param.name)),
             });

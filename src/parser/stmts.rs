@@ -28,7 +28,11 @@ impl Parser {
             return Ok(Pattern::Tuple(self.list("]", Self::pattern)?));
         }
         if self.eat("{") {
-            return Ok(Pattern::Object(self.list("}", Self::name)?));
+            return Ok(Pattern::Object(self.list("}", |p| {
+                let field = p.name()?;
+                let name = if p.eat(":") { p.name()? } else { field.clone() };
+                Ok((field, name))
+            })?));
         }
         Ok(Pattern::Name(self.name()?))
     }
@@ -104,7 +108,7 @@ impl Parser {
         Ok(Stmt { kind, line })
     }
 
-    fn expr_stmt(&mut self) -> Res<StmtKind> {
+    pub(super) fn expr_stmt(&mut self) -> Res<StmtKind> {
         let target = self.expr()?;
         let op = match self.tok() {
             Tok::Punct(p) => ASSIGN.iter().find(|a| *a == p).copied(),

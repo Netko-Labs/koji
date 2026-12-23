@@ -68,7 +68,7 @@ impl Parser {
     fn is_function_type(&self) -> bool {
         matches!(
             (self.tok_at(1), self.tok_at(2)),
-            (Tok::Punct(")"), _) | (Tok::Ident(_), Tok::Punct(":"))
+            (Tok::Punct(")"), _) | (Tok::Ident(_), Tok::Punct(":") | Tok::Ident(_))
         )
     }
 
@@ -79,9 +79,11 @@ impl Parser {
         if self.is("(") && self.is_function_type() {
             self.bump();
             let params = self.list(")", |p| {
+                let changes = matches!(p.tok_at(1), Tok::Ident(_)) && p.eat_word("mut");
                 p.name()?;
                 p.need(":")?;
-                p.ty()
+                let ty = p.ty()?;
+                Ok(if changes { Ty::MutRef(ty.boxed()) } else { ty })
             })?;
             self.need("=>")?;
             return Ok(Ty::Fn(params, self.ty()?.boxed()));
