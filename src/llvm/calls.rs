@@ -35,7 +35,7 @@ impl Gen<'_> {
         }
         // Handing over where something is, and not a copy, is only right when
         // the call changes nothing it could be part of.
-        let changes = args.iter().any(|arg| matches!(arg.ty, Ty::MutRef(_) | Ty::Closure(_)));
+        let changes = args.iter().any(|arg| matches!(arg.ty, Ty::MutRef(_) | Ty::Closure(_)) || runs(arg));
         for arg in args {
             let ty = &arg.ty;
             if self.is_imm(ty) {
@@ -131,6 +131,14 @@ impl Gen<'_> {
     }
 }
 
+/// Whether working this out may change something.
+fn runs(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Call(..) | Kind::CallClosure(..) | Kind::Block(..) | Kind::BorrowMut(_) | Kind::Move(_) => true,
+        _ => e.clone().parts().into_iter().any(|part| runs(part)),
+    }
+}
+
 /// What a closure uses and does not declare.
 pub(crate) fn free(closure: &Closure) -> BTreeSet<LocalId> {
     let mut body = closure.body.clone();
@@ -151,11 +159,11 @@ pub(crate) fn free(closure: &Closure) -> BTreeSet<LocalId> {
     used.difference(&own).copied().collect()
 }
 
-fn declared(body: &Block, own: &mut BTreeSet<LocalId>) {
+pub(crate) fn declared(body: &Block, own: &mut impl Extend<LocalId>) {
     for stmt in body {
         match stmt {
             Stmt::Declare(id) | Stmt::Let(id, _) => {
-                own.insert(*id);
+                own.extend([*id]);
             }
             Stmt::If(_, a, b) => {
                 declared(a, own);

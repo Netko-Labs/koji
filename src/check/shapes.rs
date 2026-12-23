@@ -24,6 +24,19 @@ impl Shape {
     }
 }
 
+impl super::Checked {
+    /// Whether a value of this type looks at something that is somewhere else.
+    pub fn sees(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::View(_) | Ty::MutRef(_) | Ty::Closure(_) => true,
+            Ty::Option(of) => self.sees(of),
+            Ty::Result(a, b) => self.sees(a) || self.sees(b),
+            Ty::Tuple(all) => all.iter().any(|ty| self.sees(ty)),
+            _ => false,
+        }
+    }
+}
+
 /// `null` and a value, or a value and why there is none.
 pub const SOME: usize = 1;
 pub const OK: usize = 0;

@@ -1,0 +1,98 @@
+// === a move is said by the caller too
+type Song = { title: string }
+function keep(move song: Song): usize { return song.title.length }
+function main() {
+  const s: Song = { title: 'a' }
+  keep(s) // ! write `move` before it
+}
+// === so is a change
+function bump(mut n: u32) { n += 1 }
+function main() {
+  let n: u32 = 1
+  bump(n) // ! write `mut` before it
+}
+// === a const cannot be lent to be changed
+function bump(mut n: u32) { n += 1 }
+function main() {
+  const n: u32 = 1
+  bump(mut n) // ! `n` is a const
+}
+// === a missing arm
+type Kind = 'quad' | 'path'
+function f(k: Kind): u32 {
+  return match (k) { 'quad' => 1 } // ! this does not say what to do with 'path'
+}
+// === a number is not a condition
+function main() {
+  const n = 3
+  if (n) console.log(n) // ! a condition is a bool
+}
+// === a const does not change
+function main() {
+  const n = 1
+  n += 1 // ! declare it with `let`
+}
+// === a word that is none of the union
+type Kind = 'quad' | 'path'
+function main() {
+  const k: Kind = 'quda' // ! it is one of 'quad', 'path'
+}
+// === text where a number goes
+function f(a: u32): u32 { return a }
+function main() { console.log(f('x')) } // ! this is string, and it goes where u32 is
+// === no such parameter
+function f(a: u32, times: u32 = 1): u32 { return a * times }
+function main() { console.log(f(1, tiems: 2)) } // ! no parameter `tiems`
+// === a mask is not a condition
+function f(xs: f32[8]): bool {
+  if (xs > 1) return true // ! write `any(...)` or `all(...)`
+  return false
+}
+// === null has to be answered
+function f(xs: u32[]): u32 {
+  let last = xs.last()
+  return last + 1 // ! null
+}
+// === a failure has to be answered
+function f(): u32 throws string { throw 'no' }
+function main() {
+  f() // ! this can fail, and nothing here says what then
+}
+// === try where nothing can fail on
+function f(): u32 throws string { throw 'no' }
+function g(): u32 { return try f() } // ! does not say that it can fail
+// === a number that does not fit
+function main() {
+  const n: u8 = 300 // ! 300 does not fit in u8
+  console.log(n)
+}
+// === two sizes of number
+function f(a: u32, b: u64): u64 {
+  return a + b // ! u32
+}
+// === a way out without a value
+function f(b: bool): u32 { // ! can end without giving back its u32
+  if (b) return 1
+}
+// === no such field
+type Song = { title: string }
+function f(song: Song): string { return song.name.clone() } // ! `name`
+// === a type without an end
+type Node = { next: Node | null } // ! holds itself
+function f(n: Node) {}
+// === a bound that is not met
+function total<T extends Number>(xs: T[]): T { return sum(xs) }
+function main() {
+  console.log(total(['a', 'b'])) // ! Number
+}
+// === a constant that has to run
+const NOW = f() // ! known when compiling
+function f(): u32 { return 1 }
+function main() { console.log(NOW) }
+// === a constant made of itself
+const A: u32 = B + 1
+const B: u32 = A + 1 // ! made of itself
+function main() { console.log(A) }
+// === the same name twice
+function f() {}
+function f() {} // ! two functions named `f`

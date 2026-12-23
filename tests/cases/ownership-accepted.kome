@@ -1,0 +1,212 @@
+// === the length is worked out before the push
+test 'it' {
+  let xs: usize[] = [1, 2]
+  xs.push(xs.length)
+  xs.push(xs[0])
+  assert xs == [1, 2, 2, 1]
+}
+// === a string pushed onto its own array is a copy
+test 'it' {
+  let xs = ['a'.repeat(2)]
+  xs.push(xs[0])
+  xs[0] = xs[1]
+  xs[1].append('!')
+  assert xs == ['aa', 'aa!']
+}
+// === two fields changed side by side
+type Pair = { left: u32[], right: u32[] }
+test 'it' {
+  let pair: Pair = { left: [1], right: [2] }
+  const a = mut pair.left
+  const b = mut pair.right
+  a.push(3)
+  b.push(4)
+  a.push(5)
+  assert pair.left == [1, 3, 5] && pair.right == [2, 4]
+}
+// === a look is over after its last use
+test 'it' {
+  let xs = ['a'.repeat(2)]
+  const first = xs[0]
+  assert first == 'aa'
+  xs.clear()
+  assert xs.length == 0
+}
+// === moved, and filled again
+function keep(move s: string): usize { return s.length }
+test 'it' {
+  let s = 'a'.repeat(2)
+  let n: usize = 0
+  for (const i of 0..3) {
+    n += keep(move s)
+    s = 'b'.repeat(i)
+  }
+  assert n == 2 + 0 + 1
+  assert s == 'bb'
+}
+// === moved on the way out
+function keep(move s: string): usize { return s.length }
+function f(b: bool): usize {
+  const s = 'a'.repeat(2)
+  if (b) return keep(move s)
+  return s.length + 1
+}
+test 'it' {
+  assert f(true) == 2 && f(false) == 3
+}
+// === moved right before the loop ends
+function keep(move s: string): usize { return s.length }
+test 'it' {
+  const s = 'a'.repeat(2)
+  let n: usize = 0
+  for (const i of 0..5) {
+    if (i == 3) {
+      n = keep(move s) + i
+      break
+    }
+  }
+  assert n == 5
+}
+// === a view through a function
+type Song = { title: string, plays: u32 }
+function best(songs: Song[]): view Song {
+  let at: usize = 0
+  for (const [i, song] of songs.entries()) {
+    if (song.plays > songs[at].plays) at = i
+  }
+  return songs[at]
+}
+test 'it' {
+  let songs: Song[] = [{ title: 'a', plays: 1 }, { title: 'b', plays: 3 }]
+  assert best(songs).title == 'b'
+  const top = best(songs)
+  assert top.plays == 3
+  songs.push({ title: 'c', plays: 9 })
+  assert best(songs).title == 'c'
+}
+// === a value swapped out of something borrowed
+class Shelf {
+  names: string[]
+  take(): string[] {
+    return replace(mut this.names, [])
+  }
+}
+test 'it' {
+  let shelf = new Shelf()
+  shelf.names.push('a')
+  assert shelf.take() == ['a']
+  assert shelf.names.length == 0
+}
+// === a key function reads another field
+class Board {
+  names: string[]
+  rank: u32[]
+  arrange(): string {
+    let order: usize[] = [0, 1, 2]
+    order.sortBy(i => this.rank[i])
+    return [this.names[i] for i of order].join(' ')
+  }
+}
+test 'it' {
+  let board = new Board()
+  board.names = ['a', 'b', 'c']
+  board.rank = [3, 1, 2]
+  assert board.arrange() == 'b c a'
+}
+// === a value without a name lasts as long as its view
+function names(): string[] { return ['a'.repeat(2), 'b'] }
+test 'it' {
+  const first = names()[0]
+  const more = names()[0:1]
+  assert first == 'aa' && more.length == 1
+}
+// === parts moved one by one
+type Song = { title: string, by: string }
+function keep(move s: string): usize { return s.length }
+test 'it' {
+  const song: Song = { title: 'a'.repeat(2), by: 'b'.repeat(3) }
+  assert keep(move song.title) + keep(move song.by) == 5
+}
+// === moved in a match and rebuilt
+type Shape = Circle { name: string } | Dot { at: u32 }
+test 'it' {
+  let shape: Shape = Circle({ name: 'a'.repeat(2) })
+  let long: usize = 0
+  match (shape) {
+    Circle { name } => { long = name.length }
+    Dot { at } => { long = usize(at) }
+  }
+  shape = Dot({ at: 4 })
+  assert long == 2
+  assert shape == Dot({ at: 4 })
+}
+// === an array eaten by its loop
+test 'it' {
+  let xs = ['a'.repeat(2), 'b'.repeat(2)]
+  let all: string[] = []
+  for (const x of move xs) all.push(x)
+  assert all == ['aa', 'bb']
+}
+// === a stack emptied while it grows
+test 'it' {
+  let stack: u32[] = [3]
+  let sum: u32 = 0
+  while (const top = stack.pop()) {
+    sum += top
+    if (top > 0) stack.push(top - 1)
+  }
+  assert sum == 6
+}
+// === a map filled from what it has
+test 'it' {
+  let seen = new Map<string, u32>()
+  for (const word of ['a', 'b', 'a']) seen.set(word, (seen.get(word) ?? 0) + 1)
+  assert seen.get('a') == 2
+}
+// === a method called with what the object knows
+class Counter {
+  total: u32 = 1
+  step: u32 = 2
+  add(n: u32) { this.total += n }
+  twice() {
+    this.add(this.step)
+    this.add(this.total)
+  }
+}
+test 'it' {
+  let counter = new Counter()
+  counter.twice()
+  assert counter.total == 6
+}
+// === a view chosen of two
+test 'it' {
+  const [a, b] = ['a'.repeat(2), 'b'.repeat(3)]
+  const long = a.length > b.length ? a : b
+  assert long == 'bbb'
+}
+// === a function given a function that counts
+function each(xs: u32[], f: (x: u32) => void) { for (const x of xs) f(x) }
+test 'it' {
+  let sum: u32 = 0
+  each([1, 2, 3], x => { sum += x })
+  assert sum == 6
+}
+// === what find gives is a copy
+type Song = { title: string }
+test 'it' {
+  let songs: Song[] = [{ title: 'a'.repeat(2) }]
+  const found = songs.find(s => s.title == 'aa')
+  songs.clear()
+  assert found?.title == 'aa'
+}
+// === an argument is as it was when it was read
+type P = { x: u32, y: u32, z: u32 }
+class Bag {
+  p: P = { x: 1, y: 2, z: 3 }
+  bump(): u32 { this.p.x = 9; return 1 }
+}
+function first(p: P, n: u32): u32 { return p.x * n }
+test 'it' {
+  let bag = new Bag()
+  assert first(bag.p, bag.bump()) == 1
+}

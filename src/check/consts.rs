@@ -37,10 +37,13 @@ impl Checker<'_> {
             return self.global(key, decl, ty.as_ref(), line);
         }
         let hint = ty.as_ref().or(want).cloned();
-        let value = self.elsewhere(decl.module, Default::default(), |s| match &ty {
+        let mut value = self.elsewhere(decl.module, Default::default(), |s| match &ty {
             Some(ty) => s.value(&decl.value, ty),
             None => s.expr(&decl.value, hint.as_ref()),
         })?;
+        if runs(&mut value) {
+            return has_to_run(decl.line).map_err(|d| d.within(decl.module));
+        }
         Ok(Expr { line, ..value })
     }
 
@@ -77,14 +80,25 @@ impl Checker<'_> {
         self.close_all(&mut body)?;
         let Some(Stmt::Expr(mut value)) = body.pop() else { unreachable!("it was just put there") };
         if !is_laid_out(&mut value) {
-            return fail_with(
-                decl.line,
-                "a const at the top level is known when compiling, and this has to run",
-                "make it a function that gives it back",
-            );
+            return has_to_run(decl.line);
         }
         Ok(value)
     }
+}
+
+fn has_to_run(line: u32) -> Res<Expr> {
+    fail_with(
+        line,
+        "a const at the top level is known when compiling, and this has to run",
+        "make it a function that gives it back",
+    )
+}
+
+/// Each use of a constant works it out again, which only sums may do.
+fn runs(e: &mut Expr) -> bool {
+    let runs_itself =
+        matches!(e.kind, Kind::Call(..) | Kind::CallClosure(..) | Kind::Block(..) | Kind::Derived(..));
+    runs_itself || e.parts().into_iter().any(runs)
 }
 
 fn is_laid_out(e: &mut Expr) -> bool {

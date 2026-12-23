@@ -39,7 +39,7 @@ impl Gen<'_> {
                 self.open();
                 self.into(value, &slot);
                 let made = self.f.scopes.pop().unwrap_or_default();
-                if self.sees(&ty) {
+                if self.checked.sees(&ty) {
                     // What it looks at has to last as long as it does.
                     let maybe = self.f.scopes.last().is_some_and(|scope| scope.choices > 0);
                     for drop in made.drops {
@@ -92,17 +92,6 @@ impl Gen<'_> {
         self.open();
         work(self);
         self.close();
-    }
-
-    /// Whether a value looks at something that is somewhere else.
-    pub fn sees(&self, ty: &Ty) -> bool {
-        match ty {
-            Ty::View(_) | Ty::MutRef(_) => true,
-            Ty::Option(_) | Ty::Tuple(_) | Ty::Result(..) => {
-                self.shape(ty).is_some_and(|shape| shape.all().into_iter().any(|ty| self.sees(ty)))
-            }
-            _ => false,
-        }
     }
 
     fn assign(&mut self, place: &Expr, value: &Expr) {

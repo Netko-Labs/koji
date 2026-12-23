@@ -296,12 +296,12 @@ impl Checker<'_> {
             None => Expr::new(Kind::Unit, Ty::Unit, line),
         };
         if let Some(Goal::Inline { ret, result, label }) = goal {
-            let value = self.enclosed(|s| s.coerce(value, &ret))?;
+            let value = self.enclosed_as(&ret, |s| s.coerce(value, &ret))?;
             self.emit(Stmt::Set(result, value));
             self.emit(Stmt::Break(label));
             return Ok(());
         }
-        let value = self.enclosed(|s| s.returned(value, line))?;
+        let value = self.enclosed_as(&ret, |s| s.returned(value, line))?;
         self.emit(Stmt::Return(Some(value)));
         Ok(())
     }

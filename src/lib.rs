@@ -9,6 +9,7 @@ mod driver;
 mod hir;
 mod lexer;
 mod llvm;
+mod own;
 mod parser;
 mod program;
 mod types;

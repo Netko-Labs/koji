@@ -1,0 +1,200 @@
+// === push while a loop reads
+function main() {
+  let xs: u32[] = [1, 2]
+  for (const x of xs) xs.push(x) // ! `xs` changes here
+}
+// === clear while something looks at an element
+function main() {
+  let names = ['a'.repeat(3)]
+  const first = names[0]
+  names.clear() // ! `names` changes here
+  console.log(first)
+}
+// === use after move
+function keep(move s: string): usize { return s.length }
+function main() {
+  const s = 'a'.repeat(2)
+  keep(move s)
+  console.log(s) // ! it was moved on line 4
+}
+// === move in every round
+function keep(move s: string): usize { return s.length }
+function main() {
+  const s = 'a'.repeat(2)
+  for (const _ of 0..2) keep(move s) // ! moved here in every round
+}
+// === moved on one of two ways
+function keep(move s: string): usize { return s.length }
+function f(b: bool) {
+  const s = 'a'.repeat(2)
+  if (b) keep(move s)
+  console.log(s) // ! `s` is not here any more
+}
+// === a view of a local goes back
+function f(): view string {
+  const all = ['a'.repeat(2)]
+  return all[0] // ! looks into `all`
+}
+// === a view of a moved parameter goes back
+function f(move all: string[]): view string {
+  return all[0] // ! looks into `all`
+}
+// === a view of a value without a name goes back
+function names(): string[] { return ['a'.repeat(2)] }
+function f(): view string {
+  return names()[0] // ! nobody keeps
+}
+// === a method gives back a view of its argument
+class Box {
+  name: string
+  pick(other: string): view string {
+    return other // ! a view of `other`
+  }
+}
+// === the same thing changed from two sides
+function both(mut a: string[], mut b: string[]) { a.push(b.pop() ?? '') }
+function main() {
+  let xs = ['a']
+  both(mut xs, mut xs) // ! `xs` changes here
+}
+// === changed and looked at in one call
+function both(mut a: string[], b: string) { a.clear(); console.log(b) }
+function main() {
+  let xs = ['a']
+  both(mut xs, xs[0]) // ! `xs` changes here
+}
+// === a field changes under a view of it
+type Song = { title: string, plays: u32 }
+function main() {
+  let song: Song = { title: 'a'.repeat(2), plays: 0 }
+  const title = song.title
+  song.title = 'b'.repeat(2) // ! `song.title` changes here
+  console.log(title)
+}
+// === the whole is replaced under a view of a part
+type Song = { title: string, plays: u32 }
+function main() {
+  let song: Song = { title: 'a'.repeat(2), plays: 0 }
+  const title = song.title
+  song = { title: 'b', plays: 1 } // ! `song` changes here
+  console.log(title)
+}
+// === an array sorts itself while its key function looks at it
+function main() {
+  let xs: u32[] = [3, 1, 2]
+  xs.sortBy(x => xs[0] + x) // ! `xs` changes here
+}
+// === a map changes under what it gave
+function main() {
+  let ages = new Map<string, string>()
+  ages.set('a', 'one')
+  const one = ages.get('a')
+  ages.set('b', 'two') // ! `ages` changes here
+  if (one != null) console.log(one)
+}
+// === a string grows under a slice of it
+function main() {
+  let text = 'hello'.repeat(2)
+  const start = text[0:5]
+  text.append('!') // ! `text` changes here
+  console.log(start)
+}
+// === an array grows under a slice of it
+function main() {
+  let xs: u32[] = [1, 2, 3]
+  const two = xs[0:2]
+  xs.push(4) // ! `xs` changes here
+  console.log(two)
+}
+// === moved out of this
+class Shelf {
+  names: string[]
+  take(): string[] {
+    return move this.names // ! `this.names` is part of something that stays
+  }
+}
+// === moved out of an array
+function main() {
+  let xs = ['a'.repeat(2)]
+  const x = move xs[0] // ! `xs[...]` is part of something that stays
+  console.log(x)
+}
+// === moved out of something borrowed
+type Song = { title: string }
+function f(song: Song): string { return move song.title } // ! `song.title` is part of something that stays
+// === moved by a function that runs many times
+function keep(move s: string): usize { return s.length }
+function main() {
+  const s = 'a'.repeat(2)
+  let xs: u32[] = [3, 1]
+  xs.sortBy(x => keep(move s) + usize(x)) // ! may run many times
+}
+// === a part was moved and the whole is used
+type Song = { title: string, by: string }
+function keep(move s: string): usize { return s.length }
+function show(song: Song) { console.log(song.by) }
+function main() {
+  const song: Song = { title: 'a'.repeat(2), by: 'b' }
+  keep(move song.title)
+  show(song) // ! `song.title` is not here any more
+}
+// === what a match found changes under it
+type Shape = Circle { name: string } | Dot { at: u32 }
+function main() {
+  let shape: Shape = Circle({ name: 'a'.repeat(2) })
+  match (shape) {
+    Circle { name } => {
+      shape = Dot({ at: 1 }) // ! `shape` changes here
+      console.log(name)
+    }
+    Dot { at } => console.log(at)
+  }
+}
+// === taken apart, and then changed
+type Pair = { left: string, right: string }
+function main() {
+  let pair: Pair = { left: 'a'.repeat(2), right: 'b' }
+  const { left, right } = pair
+  pair.left = 'c' // ! `pair.left` changes here
+  console.log(left, right)
+}
+// === the outside changes while the inside may still
+function main() {
+  let grid: u32[][] = [[1], [2]]
+  const row = mut grid[0]
+  grid.push([3]) // ! `grid` changes here
+  row.push(4)
+}
+// === read while a loop changes it
+function main() {
+  let xs: u32[] = [1, 2]
+  for (mut x of xs) x += u32(xs.length) // ! `xs` is read here
+}
+// === an argument moves what another looks at
+function both(a: string, move b: string[]) { console.log(a, b) }
+function main() {
+  const xs = ['a'.repeat(2)]
+  both(xs[0], move xs) // ! `xs` is moved here
+}
+// === an array takes a call out from under a place in it
+function put(mut slot: string, move text: string) { slot = text }
+function last(mut xs: string[]): string { return xs.pop() ?? '' }
+function main() {
+  let xs = ['a', 'b']
+  put(mut xs[1], last(mut xs)) // ! `xs` changes here
+}
+// === a function looks at what another changes
+function each(mut xs: u32[], f: (x: u32) => u32) { for (mut x of xs) x = f(x) }
+function main() {
+  let xs: u32[] = [1, 2]
+  each(mut xs, x => x + xs[0]) // ! `xs` changes here
+}
+// === a view kept in an array that lasts
+function main() {
+  let words = ['a'.repeat(2)]
+  let seen: string[] = []
+  for (const word of words) {
+    seen.push(word)
+    words.clear() // ! `words` changes here
+  }
+}

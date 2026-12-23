@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::check::{self, Checked};
-use crate::llvm;
+use crate::{llvm, own};
 use crate::program::Program;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +49,7 @@ fn checked(file: &Path, kind: Kind) -> Result<(Program, Checked), String> {
     let program = Program::load(file, kind == Kind::Tests)?;
     let checked = check::check(&program, kind == Kind::Tests, kind == Kind::Library)
         .map_err(|diag| program.render(&diag))?;
+    own::check(&program, &checked).map_err(|diag| program.render(&diag))?;
     Ok((program, checked))
 }
 

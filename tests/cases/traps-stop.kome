@@ -1,0 +1,85 @@
+// === an index past the end
+function main() {
+  let xs = [1, 2, 3]
+  const at = xs.length
+  console.log(xs[at]) // ! there is no 3 in a list of 3
+}
+// === a sum that does not fit
+function main() {
+  let n: u8 = 250
+  for (const _ of 0..9) n += 1 // ! the sum does not fit in u8
+}
+// === below zero
+function main() {
+  let xs: u32[] = []
+  console.log(xs.length - 1) // ! the difference does not fit in usize
+}
+// === a product that does not fit
+function main() {
+  let n: i32 = 65536
+  n = n * n // ! the product does not fit in i32
+  console.log(n)
+}
+// === the least number has no opposite
+function main() {
+  let n = i32.MIN
+  console.log(-n) // ! does not fit in i32
+}
+// === divided by nothing
+function main() {
+  const xs: u32[] = [4, 0]
+  console.log(xs[0] / xs[1]) // ! divided by 0
+}
+// === a quotient that does not fit
+function main() {
+  const xs: i32[] = [i32.MIN, -1]
+  console.log(xs[0] / xs[1]) // ! the quotient does not fit in i32
+}
+// === a number too large for its new type
+function main() {
+  const n: u32 = 70000
+  console.log(u16(n * 1)) // ! does not fit in u16
+}
+// === a negative number without a sign
+function main() {
+  let n: i32 = 3
+  n -= 5
+  console.log(u32(n)) // ! does not fit in u32
+}
+// === shifted too far
+function main() {
+  let by: u32 = 30
+  by += 5
+  console.log(u32(1) << by) // ! has only 32 bits
+}
+// === a slice past the end
+function main() {
+  const xs = [1, 2, 3]
+  const to = xs.length + 1
+  console.log(xs[1:to]) // ! 1 to 4 is not within a list of 3
+}
+// === a slice through a character
+function main() {
+  const text = 'añb'
+  console.log(text[0:2]) // ! cuts through a character
+}
+// === null where a value was promised
+function main() {
+  let xs: u32[] = []
+  console.log(xs.pop()!) // ! null
+}
+// === an assertion with both sides
+function main() {
+  const n = 2
+  assert n + 2 == 5 // ! assertion failed
+}
+// === a panic
+function main() {
+  const why = 'nothing to do'
+  panic(`stopped: ${why}`) // ! stopped: nothing to do
+}
+// === no room of its own in an empty list
+function main() {
+  let xs: string[] = []
+  xs[0] = 'a' // ! there is no 0 in a list of 0
+}

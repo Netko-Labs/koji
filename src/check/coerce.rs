@@ -25,9 +25,15 @@ impl Checker<'_> {
         Ok(self.through(Expr::new(Kind::Block(block, got.boxed()), ty, line)))
     }
 
+    /// What is made for a place of type `want`: a borrow, if that is a view.
+    pub fn enclosed_as(&mut self, want: &Ty, make: impl FnOnce(&mut Self) -> Res<Expr>) -> Res<Expr> {
+        let got = self.enclosed(make)?;
+        Ok(if let Ty::View(_) = self.find(want) { self.borrow(got) } else { got })
+    }
+
     /// An owned value for a place of type `want`.
     pub fn value(&mut self, e: &ast::Expr, want: &Ty) -> Res<Expr> {
-        self.enclosed(|s| {
+        self.enclosed_as(want, |s| {
             let got = s.expr(e, Some(want))?;
             s.coerce(got, want)
         })
