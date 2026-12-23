@@ -1,9 +1,9 @@
 # What Kome did for mirin
 
 One kernel, `examples/paint-order.kome`, in place of the insides of sumi's
-`BoundsTree`: the structure that says what is painted over what. 150 lines of
-Kome for about 300 of Rust, behind the same API and the same tests. It lives on
-mirin's branch `experiment/lang-kernels`, not on `main`.
+`BoundsTree`: the structure that says what is painted over what. 144 lines of
+Kome, tests included, and 110 of Rust around them, where there were 390. The API
+and its tests are the same. It lives on mirin's branch `experiment/lang-kernels`, not on `main`.
 
 ## The kernel alone
 
@@ -30,8 +30,11 @@ side, interleaved (two for the last row).
 | type | 4.10 M | 4.09 M | -0.2% | within noise |
 | select, nothing retained | 668 M | 653 M | -2.3% | 104.5 to 103.1 ms |
 
-The tree was 1 to 2% of the samples in a profile. A part that small cannot make
-a frame feel faster, however fast it gets.
+In a profile of every thread the tree was 1 to 2% of the samples. A part that
+small cannot make a frame feel faster, however fast it gets.
+
+`bench/layout-check.tsx --scene` finds no difference between the two hosts in
+`scenes`, `grid`, `scroll` and `across`.
 
 ## Whose win it is
 
