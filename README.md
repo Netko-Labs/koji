@@ -41,8 +41,10 @@ function main() {
 ```
 
 On a wall of 2500 cards a key press takes 0.008 ms to become a patch. React takes
-6.45, or 0.32 with everything in `memo`. [docs/jsx.md](docs/jsx.md) has the rest,
-and where it does not matter.
+6.45, or 0.32 with everything in `memo`. An applet for
+[Dashi](https://github.com/Netko-Labs/dashiOS)'s menu bar, rewritten from React, takes
+0.7 MB in place of 9.7. [docs/jsx.md](docs/jsx.md) has the rest, and where it does not
+matter.
 
 | From | What |
 | --- | --- |
@@ -86,8 +88,8 @@ An experiment, x86-64 Linux the only place it has run.
   ignore the red.
 - No threads, no `async`, no inheritance. A function can be a parameter, and
   cannot be kept or given back.
-- The library is small: text, numbers, arrays, maps, sets, files, time, and a window
-  that mirin's host draws.
+- The library is small: text, numbers, arrays, maps, sets, files, time, JSON, other
+  programs, and a window or an applet that mirin's host draws.
 - `extern function` is trusted: what C does with a pointer is not checked.
 - The compiler is Rust. Writing it in Koji is the test Koji has not taken.
 
