@@ -110,7 +110,7 @@ impl<'a> Checker<'a> {
                 let value = run(s, item, None)?;
                 return sink(s, Item::One(value));
             }
-            let item = s.held_item(item, line);
+            let item = s.held_item(item);
             let test = run(s, looked(&item), Some(&Ty::Bool))?;
             s.expect(&test.ty, &Ty::Bool, line)?;
             let test = s.own(test);
@@ -173,10 +173,10 @@ impl<'a> Checker<'a> {
     }
 
     /// An item two places can use: the second takes it over.
-    fn held_item(&mut self, item: Item, line: u32) -> Item {
+    fn held_item(&mut self, item: Item) -> Item {
         match item {
             Item::Pair(a, b) => {
-                Item::Pair(Box::new(self.held_item(*a, line)), Box::new(self.held_item(*b, line)))
+                Item::Pair(Box::new(self.held_item(*a)), Box::new(self.held_item(*b)))
             }
             Item::One(e) if e.is_place() => Item::One(e),
             Item::One(e) => {

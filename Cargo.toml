@@ -2,7 +2,7 @@
 name = "kome"
 version = "0.0.1"
 edition = "2024"
-description = "TypeScript's face, Python's manners, Rust's engine."
+description = "TypeScript's face, Python's manners, an engine of its own."
 license = "MIT"
 
 [profile.release]

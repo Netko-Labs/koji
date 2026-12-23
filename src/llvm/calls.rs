@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use super::{Gen, quoted};
-use crate::hir::{self, Block, Callee, Closure, Expr, Kind, LocalId, Stmt};
+use crate::hir::{self, Callee, Closure, Expr, Kind, LocalId};
 use crate::types::Ty;
 
 impl Gen<'_> {
@@ -146,40 +146,12 @@ fn runs(e: &Expr) -> bool {
 
 /// What a closure uses and does not declare.
 pub(crate) fn free(closure: &Closure) -> BTreeSet<LocalId> {
-    let mut body = closure.body.clone();
-    let (mut used, mut own) = (BTreeSet::new(), BTreeSet::new());
-    own.extend(closure.params.iter().copied());
-    declared(&body, &mut own);
-    hir::visit(&mut body, &mut |e| match &e.kind {
-        Kind::Local(id) => {
+    let own = hir::declared(closure);
+    let mut used = BTreeSet::new();
+    hir::visit(&mut closure.body.clone(), &mut |e| {
+        if let Kind::Local(id) = &e.kind {
             used.insert(*id);
         }
-        Kind::Block(block, _) => declared(block, &mut own),
-        Kind::Closure(inner) => {
-            own.extend(inner.params.iter().copied());
-            declared(&inner.body, &mut own);
-        }
-        _ => {}
     });
-    used.difference(&own).copied().collect()
-}
-
-pub(crate) fn declared(body: &Block, own: &mut impl Extend<LocalId>) {
-    for stmt in body {
-        match stmt {
-            Stmt::Declare(id) | Stmt::Let(id, _) => {
-                own.extend([*id]);
-            }
-            Stmt::If(_, a, b) => {
-                declared(a, own);
-                declared(b, own);
-            }
-            Stmt::Loop { body, step, .. } => {
-                declared(body, own);
-                declared(step, own);
-            }
-            Stmt::Scope { body, .. } => declared(body, own),
-            _ => {}
-        }
-    }
+    used.into_iter().filter(|id| !own.contains(id)).collect()
 }

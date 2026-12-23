@@ -2,6 +2,8 @@
 //! use of a place saying whether it copies, moves, clones or borrows it. The
 //! ownership checker and the code generator read nothing else.
 
+use std::collections::HashSet;
+
 use crate::types::Ty;
 
 pub type LocalId = usize;
@@ -192,6 +194,39 @@ impl Expr {
                 parts.extend(all.iter_mut());
                 parts
             }
+        }
+    }
+}
+
+/// Every local a closure has of its own: its parameters, and all that it and
+/// those inside it declare.
+pub fn declared(closure: &Closure) -> HashSet<LocalId> {
+    let mut own: HashSet<LocalId> = closure.params.iter().copied().collect();
+    declared_in(&closure.body, &mut own);
+    visit(&mut closure.body.clone(), &mut |e| match &e.kind {
+        Kind::Block(block, _) => declared_in(block, &mut own),
+        Kind::Closure(inner) => own.extend(declared(inner)),
+        _ => {}
+    });
+    own
+}
+
+fn declared_in(body: &Block, own: &mut HashSet<LocalId>) {
+    for stmt in body {
+        match stmt {
+            Stmt::Declare(id) | Stmt::Let(id, _) => {
+                own.insert(*id);
+            }
+            Stmt::If(_, a, b) => {
+                declared_in(a, own);
+                declared_in(b, own);
+            }
+            Stmt::Loop { body, step, .. } => {
+                declared_in(body, own);
+                declared_in(step, own);
+            }
+            Stmt::Scope { body, .. } => declared_in(body, own),
+            _ => {}
         }
     }
 }

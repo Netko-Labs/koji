@@ -1,0 +1,189 @@
+// === temporaries on one side of a choice
+function make(n: usize): string { return 'x'.repeat(n) }
+test 'it' {
+  let total: usize = 0
+  for (const i of 0..6) {
+    const s = i % 2 == 0 ? make(i) : `${i}!`
+    total += s.length
+    if (i > 2 && make(i).length > 3 || make(1) == 'x' && i == 0) total += 100
+    total += (i > 3 ? make(i + 1) : make(0)).length
+    const t = i > 1 ? make(i)[0:1] : 'none'
+    total += t.length
+  }
+  assert total == (0 + 2 + 2 + 2 + 4 + 2) + 300 + (5 + 6) + (4 + 4 + 1 + 1 + 1 + 1)
+}
+// === leaving early with things in hand
+type Step = Go { to: string } | Stop | Skip
+function run(steps: Step[]): string {
+  let all: string[] = ['start'.repeat(2)]
+  for (const step of steps) {
+    const note = `at ${all.length}`
+    match (step) {
+      Go { to } => { all.push(to + note) }
+      Stop => { return all.join('/') }
+      Skip => { continue }
+    }
+    if (all.length > 3) break
+    const more = note + '!'
+    all.push(more)
+  }
+  return all.join('-')
+}
+test 'it' {
+  assert run([Go({ to: 'a' }), Skip, Stop, Skip]) == 'startstart/aat 1/at 1!'
+  assert run([Go({ to: 'a' }), Go({ to: 'b' })]) == 'startstart-aat 1-at 1!-bat 3'
+  assert run([]) == 'startstart'
+}
+// === failing with things in hand
+function part(text: string, at: usize): string throws string {
+  const parts = text.split(',')
+  if (at >= parts.length) throw `no ${at} in ${text}`
+  return parts[at]
+}
+function both(text: string): string throws string {
+  const held = 'held'.repeat(3)
+  return `${try part(text, 0)}${held.length}${try part(text, 1)}`
+}
+test 'it' {
+  assert (both('a,b') ?? 'x') == 'a12b'
+  assert (both('a') ?? 'x'.repeat(2)) == 'xx'
+}
+// === a thing assigned from itself
+test 'it' {
+  let s = 'ab'.repeat(1)
+  s = s + s
+  s = s
+  s += s
+  let xs = ['a'.repeat(2), 'b'.repeat(2)]
+  xs = xs.concat(xs)
+  xs[0] = xs[1]
+  xs[1] = xs[1]
+  xs = [x + '!' for x of xs]
+  xs.append(xs.clone())
+  assert s == 'abababab' && xs.length == 8 && xs[0] == 'bb!'
+}
+// === things in things in things
+
+type Named = { name: string }
+type Disc = { title: string, tags: string[][], by: Named | null, notes: Map<string, string[]> }
+test 'it' {
+  let notes = new Map<string, string[]>()
+  notes.set('a', ['one'.repeat(2)])
+  let disc: Disc = { title: 'x'.repeat(3), tags: [['a'], []], by: { name: 'n'.repeat(2) }, notes }
+  let copy = disc.clone()
+  copy.tags[1].push('new'.repeat(2))
+  copy.by = null
+  copy.notes.set('a', [])
+  assert disc.tags[1].length == 0 && disc.by?.name == 'nn' && disc.notes.get('a')?.length == 1
+  disc = { ...copy, title: 'y'.repeat(2) }
+  assert disc.title == 'yy' && copy.title == 'xxx' && disc == { ...copy, title: 'yy' }
+}
+// === what nobody takes is given back
+function make(n: usize): string[] { return ['x'.repeat(n)] }
+test 'it' {
+  make(3)
+  make(3).length
+  make(2).concat(make(1))
+  let xs = make(1)
+  xs.pop()
+  xs.pop()
+  xs.push('a'.repeat(3))
+  xs.remove(0)
+  replace(mut xs, make(4))
+  assert xs[0] == 'xxxx'
+}
+// === null and back
+test 'it' {
+  let held: string | null = null
+  for (const i of 0..5) {
+    if (held != null) held = held + `${i}`
+    else held = 'a'.repeat(2)
+    if (i == 3) held = null
+  }
+  assert held == 'aa'
+  const other = held ?? 'none'.repeat(2)
+  assert other == 'aa'
+}
+// === a fixed number of things
+test 'it' {
+  let names: string[3] = ['a'.repeat(2), 'b'.repeat(2), 'c'.repeat(2)]
+  const copy = names.clone()
+  names[1] = names[2]
+  names[2].append('!')
+  assert names == ['aa', 'cc', 'cc!'] && copy[1] == 'bb'
+}
+// === moved on some ways only
+function keep(move s: string): usize { return s.length }
+test 'it' {
+  let n: usize = 0
+  for (const i of 0..4) {
+    const s = 'a'.repeat(i)
+    const t = 'b'.repeat(i)
+    if (i % 2 == 0) n += keep(move s)
+    else if (i == 3) n += keep(move t) + keep(move s)
+  }
+  assert n == 0 + 2 + 6
+}
+// === a class that holds others
+class Leaf {
+  name: string
+  seen: u32 = 0
+}
+class Tree {
+  leaves: Leaf[]
+  last: Leaf | null
+  add(name: string) {
+    this.last = replace(mut this.last, null) ?? null
+    this.leaves.push(Leaf({ name: name.clone() }))
+    this.last = this.leaves[-1]
+  }
+  drop(): Leaf | null {
+    this.last = null
+    return this.leaves.pop()
+  }
+}
+test 'it' {
+  let tree = new Tree()
+  for (const i of 0..20) tree.add(`leaf ${i}`)
+  assert tree.last?.name == 'leaf 19'
+  while (const leaf = tree.drop()) {
+    if (leaf.name == 'leaf 10') break
+  }
+  assert tree.leaves.length == 10 && tree.last == null
+}
+// === functions that make things
+function each<T, R>(xs: T[], f: (x: T) => R): R[] {
+  let all: R[] = []
+  for (const x of xs) all.push(f(x))
+  return all
+}
+test 'it' {
+  const by = 'x'.repeat(2)
+  const got = each(['a'.repeat(2), 'b'], s => `${by}${s}`)
+  assert got == ['xxaa', 'xxb']
+  assert each(got, s => s.length) == [4, 3]
+  assert each([1, 2], n => [n.toString()].concat([by])) == [['1', 'xx'], ['2', 'xx']]
+}
+// === a chain that keeps what it finds
+test 'it' {
+  const words = 'the rice becomes the mirin of the house'.split(' ')
+  const long = words.filter(w => w.length > 3).map(w => w.toUpperCase())
+  assert long.join(' ') == 'RICE BECOMES MIRIN HOUSE'
+  assert words.map(w => w + '.').filter(w => w.length == 4).length == 3
+  const found = words.map(w => w + '?').find(w => w.startsWith('m'))
+  assert found == 'mirin?'
+  assert words.reduce((sum, w) => sum + w.length, 0) == 32
+}
+// === a big list grows from nothing
+test 'it' {
+  let all: string[][] = []
+  for (const i of 0..300) {
+    let row: string[] = []
+    for (const j of 0..i % 7) row.push(`${i}:${j}`)
+    all.push(row)
+  }
+  all.truncate(100)
+  assert all[99].length == 1 && all[99][0] == '99:0'
+  all.sortBy(row => row.length)
+  assert all[0].length == 0 && all[-1].length == 6
+}

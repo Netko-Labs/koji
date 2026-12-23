@@ -50,9 +50,15 @@ fn refused(file: &str, source: &str) -> Result<(), String> {
     if right { Ok(()) } else { Err(all(&run)) }
 }
 
+/// Once as fast as it goes, and once watched for memory mistakes and leaks.
 fn accepted(file: &str, _: &str) -> Result<(), String> {
-    let run = kome(&["test", file, "--sanitize"]);
-    if run.ok && run.out.contains("0 failed") { Ok(()) } else { Err(all(&run)) }
+    for args in [&["test", file][..], &["test", file, "--sanitize"]] {
+        let run = kome(args);
+        if !run.ok || !run.out.contains("0 failed") {
+            return Err(format!("{args:?}\n{}", all(&run)));
+        }
+    }
+    Ok(())
 }
 
 #[test]
@@ -68,6 +74,11 @@ fn what_could_go_wrong_in_memory_is_refused() {
 #[test]
 fn what_cannot_is_accepted_and_clean() {
     each("accepted", include_str!("cases/ownership-accepted.kome"), accepted);
+}
+
+#[test]
+fn everything_made_is_given_back_once() {
+    each("memory", include_str!("cases/memory-accepted.kome"), accepted);
 }
 
 #[test]

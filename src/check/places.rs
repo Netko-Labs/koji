@@ -116,7 +116,12 @@ impl Checker<'_> {
             _ => {}
         }
         let Some(key) = self.lookup(name) else {
-            return fail(line, format!("`{name}` is not defined"));
+            // `Stop`, of `type Step = Go { to: string } | Stop`.
+            let word = name.starts_with(char::is_uppercase);
+            return match self.find_variant(name, want).filter(|_| word) {
+                Some((union, at)) => self.variant(&union, at, &[], line),
+                None => fail(line, format!("`{name}` is not defined")),
+            };
         };
         if self.consts.contains_key(&key) {
             return self.constant(&key, want, line);

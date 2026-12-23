@@ -1,18 +1,15 @@
 //! A function inside another, and what it uses of it.
 
-use std::collections::HashSet;
-
 use super::build::{Build, finish};
 use super::{Event, How, Loan, Path, Step, Var};
 use crate::diag::Res;
-use crate::hir::{Closure, LocalId};
+use crate::hir::{self, Closure};
 use crate::types::Ty;
 
 impl Build<'_> {
     /// Checked on its own, and here the looks it takes at what is around it.
     pub fn closure(&mut self, closure: &Closure, ty: &Ty, line: u32) -> Res<Vec<Var>> {
-        let mut own: HashSet<LocalId> = closure.params.iter().copied().collect();
-        crate::llvm::declared(&closure.body, &mut own);
+        let own = hir::declared(closure);
         let around: Vec<Var> = (0..self.fun.locals.len()).filter(|id| !own.contains(id)).collect();
         let mut inner = Build::new(self.checked, self.fun, self.trusted, Some(own));
         inner.graph.captured = around;

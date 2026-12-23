@@ -33,6 +33,7 @@ impl Build<'_> {
                 self.say(Event::Hold { var, from, loan: None, line });
                 Some(Path { root: var, steps: vec![Step::Deref] })
             }
+            Kind::Temp(value) if matches!(value.kind, Kind::Str(_)) => None,
             Kind::Temp(value) => Some(self.made(value)?),
             _ => Some(self.made(e)?),
         })

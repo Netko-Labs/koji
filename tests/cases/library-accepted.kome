@@ -277,3 +277,35 @@ test 'it' {
   assert r * PI == f32(6.2831855)
   assert HALF == 1.5707963267948966
 }
+// === what every plain type can do
+function eq<T extends Eq>(a: T, b: T): bool { return a == b }
+function less<T extends Ord>(a: T, b: T): bool { return a < b }
+function shown<T extends Show>(a: T): string { return `${a}` }
+class Seen<T extends Hash> {
+  all: Set<T>
+}
+type Kind = 'low' | 'high'
+type Pair = { a: [u32, bool], b: string | null, c: Kind }
+test 'it' {
+  assert eq(u8(1), 1) && eq(1.5, 1.5) && eq(true, true) && eq('a', 'a') && !eq([1], [2])
+  assert less(1, 2) && less(1.0, 1.5) && less(false, true) && less('a', 'b') && less([1], [1, 0])
+  const p: Pair = { a: [1, true], b: null, c: 'low' }
+  const q: Pair = { ...p, c: 'high' }
+  assert eq(p, p.clone()) && less(p, q) && !less(q, p)
+  assert shown(p) == "{ a: [1, true], b: null, c: 'low' }"
+  let seen = new Seen<Pair>()
+  seen.all.add(p)
+  assert seen.all.has(p) && !seen.all.has(q)
+  let flags = new Seen<bool>()
+  assert flags.all.add(true) && !flags.all.add(true)
+}
+// === a type that may be missing, and a union that starts bare
+type Point = { x: i32 }
+type Maybe = Point | null
+type Way = Up | Down { by: i32 }
+function x(m: Maybe): i32 { return m == null ? 0 : m.x }
+test 'it' {
+  const up: Way = Up
+  const down: Way = Down({ by: 2 })
+  assert x(null) == 0 && x({ x: 3 }) == 3 && up == Up && down != up
+}

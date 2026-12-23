@@ -210,3 +210,75 @@ test 'it' {
   let bag = new Bag()
   assert first(bag.p, bag.bump()) == 1
 }
+// === a view of whichever is chosen
+type Node = { name: string, tags: string[] }
+function pick(a: Node, b: Node, n: i32): view string {
+  return n == 0 ? a.name : n == 1 ? b.name : a.tags[0]
+}
+test 'it' {
+  const a: Node = { name: 'n'.repeat(3), tags: ['t'.repeat(4)] }
+  const b: Node = { name: 'm'.repeat(5), tags: [] }
+  assert pick(a, b, 0) == 'nnn' && pick(a, b, 1) == 'mmmmm' && pick(a, b, 2) == 'tttt'
+  const kept = pick(a, b, 1).clone()
+  assert kept == 'mmmmm'
+}
+// === a view of what a match finds
+type Shape = Dot | Named { label: string } | Pair { left: string, right: string }
+function label(s: Shape, first: bool): view string {
+  return match (s) {
+    Dot => 'dot',
+    Named { label } => label,
+    Pair { left, right } => first ? left : right,
+  }
+}
+test 'it' {
+  assert label(Dot, true) == 'dot'
+  const named = Named({ label: 'n'.repeat(3) })
+  assert label(named, true) == 'nnn'
+  const pair = Pair({ left: 'l'.repeat(3), right: 'r'.repeat(3) })
+  assert label(pair, true) == 'lll' && label(pair, false) == 'rrr'
+}
+// === a literal outlives everything
+function shown(name: string | null): view string { return name ?? 'nobody' }
+function word(n: usize): view string {
+  if (n == 0) return 'none'
+  return match (n) { 1 => 'one', _ => 'many' }
+}
+function maybe(n: i32): view string | null { return n > 0 ? 'yes' : null }
+test 'it' {
+  assert shown(null) == 'nobody' && shown('b'.repeat(2)) == 'bb'
+  let all: string[] = []
+  for (const i of 0..3) all.push(word(i).clone())
+  assert all == ['none', 'one', 'many'] && maybe(1) == 'yes' && maybe(0) == null
+  let kept = shown(null)
+  kept.append('!')
+  assert kept == 'nobody!' && shown(null) == 'nobody'
+}
+// === a choice over things made in the call
+function pick(xs: string[], ys: string[]): view string {
+  return xs.length > ys.length ? xs[0] : ys[0]
+}
+test 'it' {
+  const v = pick(['a'.repeat(9)], ['b'.repeat(9), 'c'])
+  const noise = 'z'.repeat(9)
+  assert v == 'bbbbbbbbb' && noise.length == 9
+}
+// === a failure takes a copy of what it looked at
+function f(xs: string[]): u32 throws string {
+  if (xs.length > 0) throw xs[0]
+  return 1
+}
+test 'it' {
+  let xs = ['a'.repeat(9)]
+  assert (f(move xs.clone()) ?? 7) == 7
+  xs.clear()
+  assert (f(xs) ?? 7) == 1
+}
+// === let keeps a copy
+test 'it' {
+  let xs = ['a'.repeat(9)]
+  let v = xs[0]
+  v = xs[0]
+  xs.clear()
+  assert v == 'aaaaaaaaa'
+}

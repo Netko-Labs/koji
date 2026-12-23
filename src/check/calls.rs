@@ -36,7 +36,7 @@ impl Checker<'_> {
                     }
                     if let Some(number) = self.number_named(owner) {
                         return match (name.as_str(), args) {
-                            ("fromBits", _) => self.from_bits(number, args, line),
+                            ("fromBits", _) => self.of_bits(number, args, line),
                             ("wrap", [arg]) => self.wrapped(Ty::Num(number), &arg.value, line),
                             _ => fail(line, format!("{owner} has no `{name}`")),
                         };

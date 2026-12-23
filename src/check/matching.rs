@@ -112,7 +112,8 @@ impl Checker<'_> {
             return Ok(Expr::new(Kind::Unit, Ty::Unit, line));
         }
         let result = self.local_place(result, line);
-        Ok(self.moved(result))
+        // A view is given on, and what it looks at stays where it is.
+        Ok(if let Kind::Deref(_) = result.kind { result } else { self.moved(result) })
     }
 
     fn arm(

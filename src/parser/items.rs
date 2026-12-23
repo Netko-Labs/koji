@@ -93,8 +93,16 @@ impl Parser {
             }));
         }
         let leading_bar = self.eat("|");
-        let has_fields = matches!((self.tok(), self.tok_at(1)), (Tok::Ident(_), Tok::Punct("{")));
-        if leading_bar || has_fields || matches!(self.tok(), Tok::Str(_)) {
+        let is_variant = match (self.tok(), self.tok_at(1)) {
+            (Tok::Str(_), _) | (Tok::Ident(_), Tok::Punct("{")) => true,
+            // `Name | null` is a type that may be missing.
+            (Tok::Ident(name), Tok::Punct("|")) => {
+                name.starts_with(char::is_uppercase)
+                    && !matches!(self.tok_at(2), Tok::Ident(next) if next == "null" || next == "undefined")
+            }
+            _ => false,
+        };
+        if leading_bar || is_variant {
             let mut variants = vec![self.variant()?];
             while self.eat("|") {
                 variants.push(self.variant()?);

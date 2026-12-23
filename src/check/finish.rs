@@ -138,6 +138,8 @@ impl Checker<'_> {
         let fits = match bound {
             "Number" => matches!(ty, Ty::Num(_)),
             "Copy" => self.is_copy(&ty),
+            // Compared where it stands, without a function for it.
+            "Eq" if matches!(ty, Ty::Num(_) | Ty::Bool) => true,
             "Eq" => self.derived("eq", &ty, line).is_ok(),
             "Ord" => self.derived("cmp", &ty, line).is_ok(),
             "Hash" => self.derived("hash", &ty, line).is_ok(),

@@ -114,8 +114,8 @@ impl Checker<'_> {
         let (x, y) = if looks && self.unify(&x.ty, &ty) && self.unify(&y.ty, &ty) {
             (self.look(x), self.look(y))
         } else {
-            let x = self.enclosed(|s| s.coerce(x, &ty))?;
-            (x, self.enclosed(|s| s.coerce(y, &ty))?)
+            let x = self.enclosed_as(&ty, |s| s.coerce(x, &ty))?;
+            (x, self.enclosed_as(&ty, |s| s.coerce(y, &ty))?)
         };
         let ty = x.ty.clone();
         Ok(Expr::new(Kind::If(test.boxed(), x.boxed(), y.boxed()), ty, line))

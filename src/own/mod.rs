@@ -110,8 +110,8 @@ pub fn check(program: &Program, checked: &Checked) -> Result<(), Diag> {
     for fun in checked.funs.iter().filter(|fun| !fun.is_extern) {
         // The library moves elements about and leaves holes that it fills.
         let trusted = program.modules[fun.module].path.starts_with("std/");
-        let result = words::no_kept_views(checked, fun)
-            .and_then(|()| build::function(checked, fun, trusted));
+        let result =
+            words::no_kept_views(fun).and_then(|()| build::function(checked, fun, trusted));
         result.map_err(|diag| diag.within(fun.module))?;
     }
     Ok(())

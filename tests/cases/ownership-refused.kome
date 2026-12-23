@@ -198,3 +198,123 @@ function main() {
     words.clear() // ! `words` changes here
   }
 }
+// === one of two was chosen, and it changes
+function longer(a: string[], b: string[]): view string {
+  return a.length > b.length ? a[0] : b[0]
+}
+function main() {
+  let xs = ['a'.repeat(9)]
+  let ys = ['b'.repeat(9)]
+  const v = longer(xs, ys)
+  ys.clear() // ! `ys` changes here
+  console.log(v)
+}
+// === a choice gives back something made there
+function first(xs: string[]): view string {
+  return xs.length > 0 ? xs[0] : 'a'.repeat(3) // ! a value that nobody keeps
+}
+// === an arm looks into a local
+function best(n: usize): view string {
+  const xs = ['a'.repeat(5)]
+  return match (n) { 0 => xs[0], _ => 'none' } // ! looks into `xs`
+}
+// === a cursor gives views of what it walks
+class Cursor {
+  items: string[]
+  at: usize = 0
+  next(): view string | null {
+    if (this.at == this.items.length) return null
+    this.at += 1
+    return this.items[this.at - 1]
+  }
+}
+function main() {
+  let c = Cursor({ items: ['a'.repeat(9), 'b'.repeat(9)] })
+  while (const x = c.next()) {
+    c.items.clear() // ! `c.items` is read here while something else may still change it
+    console.log(x)
+  }
+}
+// === a view through a generic function
+function same<T>(x: T): view T { return x }
+function main() {
+  let s = 'a'.repeat(9)
+  const v = same(s)
+  s.clear() // ! `s` changes here
+  console.log(v)
+}
+// === an arrow changes the array it is mapped over
+function main() {
+  let xs = ['a'.repeat(9)]
+  const ys = xs.map(x => {
+    xs.push('b'.repeat(9)) // ! `xs` changes here
+    return x.clone()
+  })
+  console.log(ys)
+}
+// === a function given away changes what is lent beside it
+function each(xs: string[], f: (x: string) => void) {
+  for (const x of xs) f(x)
+}
+function main() {
+  let xs = ['a'.repeat(9)]
+  each(xs, x => { // ! `xs` changes here
+    xs.clear()
+    console.log(x)
+  })
+}
+// === a column is kept while the rows grow
+type Row = { x: f32, name: string }
+function main() {
+  let rows: soa Row[] = []
+  rows.push({ x: 1, name: 'a'.repeat(9) })
+  const names = rows.name
+  rows.push({ x: 1, name: 'b' }) // ! `rows.name` changes here
+  console.log(names)
+}
+// === a loop calls a method that empties what it walks
+class Walker {
+  items: string[]
+  drop() { this.items.clear() }
+  walk() {
+    for (const x of this.items) {
+      this.drop() // ! `this` changes here
+      console.log(x)
+    }
+  }
+}
+function main() {
+  let w = Walker({ items: ['a'.repeat(9), 'b'.repeat(9)] })
+  w.walk()
+}
+// === two places in one array, both to change
+function both(mut a: string, mut b: string) {
+  a = b.clone()
+  b.clear()
+}
+function main() {
+  let xs = ['a'.repeat(9), 'b'.repeat(9)]
+  both(mut xs[0], mut xs[0]) // ! `xs[...]` changes here
+}
+// === moved, and looked at through a view, in one call
+function count(move a: string[], b: string): usize { return a.length + b.length }
+function main() {
+  let xs = ['a'.repeat(9)]
+  const v = xs[0]
+  console.log(count(move xs, v)) // ! `xs` is moved here
+}
+// === replaced while something looks at an element
+function main() {
+  let xs = ['a'.repeat(9)]
+  const v = xs[0]
+  const old = replace(mut xs, []) // ! `xs` changes here
+  console.log(v, old)
+}
+// === a slice of a slice still looks at the whole
+function main() {
+  let s = 'abcdef'.repeat(3)
+  const a = s[1:9]
+  const b = a[2:4]
+  s.clear() // ! `s` changes here
+  console.log(b)
+}

@@ -38,7 +38,7 @@ impl Checker<'_> {
         Ok(Expr::new(Kind::Convert(got.boxed()), ty, line))
     }
 
-    pub fn from_bits(&mut self, to: &'static str, args: &[Arg], line: u32) -> Res<Expr> {
+    pub fn of_bits(&mut self, to: &'static str, args: &[Arg], line: u32) -> Res<Expr> {
         let ([arg], true) = (args, is_float(to)) else {
             return fail(line, format!("`{to}.fromBits` is for f32 and f64, and takes one number"));
         };
@@ -50,6 +50,10 @@ impl Checker<'_> {
     /// `u8.wrap(n)`: the low bits, whatever is lost.
     pub fn wrapped(&mut self, ty: Ty, value: &ast::Expr, line: u32) -> Res<Expr> {
         let got = self.expr(value, None)?;
+        if self.find(&got.ty) == Ty::Bool {
+            let got = self.own(got);
+            return Ok(Expr::new(Kind::Convert(got.boxed()), ty, line));
+        }
         if !self.is_int(&got.ty) {
             let shown = self.settled(&got.ty).show();
             return fail(line, format!("`wrap` takes a whole number, and this is {shown}"));

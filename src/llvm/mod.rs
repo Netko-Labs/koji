@@ -24,7 +24,6 @@ use crate::check::Checked;
 use crate::hir::{Block, Expr, Kind, Label, Local, LocalId, Stmt};
 use crate::types::Ty;
 
-pub(crate) use calls::declared;
 pub use library::header;
 
 /// Something made for a type the first time it is needed.

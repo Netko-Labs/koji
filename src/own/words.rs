@@ -100,9 +100,9 @@ impl Words<'_> {
 }
 
 /// Nothing that lasts may keep a view: nobody could say for how long.
-pub(super) fn no_kept_views(checked: &Checked, fun: &Fun) -> Res<()> {
+pub(super) fn no_kept_views(fun: &Fun) -> Res<()> {
     for local in &fun.locals {
-        if let Some(keeper) = keeps(checked, &local.ty) {
+        if let Some(keeper) = keeps(&local.ty) {
             return fail_with(
                 local.line,
                 format!("{} would keep a view, which is only for looking", keeper.show()),
@@ -113,17 +113,15 @@ pub(super) fn no_kept_views(checked: &Checked, fun: &Fun) -> Res<()> {
     Ok(())
 }
 
-fn keeps(checked: &Checked, ty: &Ty) -> Option<Ty> {
+fn keeps(ty: &Ty) -> Option<Ty> {
     match ty {
-        Ty::View(of) | Ty::MutRef(of) => {
-            keeps(checked, of).or_else(|| sees(of).then(|| ty.clone()))
-        }
+        Ty::View(of) | Ty::MutRef(of) => keeps(of).or_else(|| sees(of).then(|| ty.clone())),
         Ty::Array(of) | Ty::Fixed(of, _) | Ty::Soa(of, _) if sees(of) => Some(ty.clone()),
-        Ty::Array(of) | Ty::Fixed(of, _) => keeps(checked, of),
-        Ty::Named(_, args) if args.iter().any(|arg| sees(arg)) => Some(ty.clone()),
-        Ty::Option(of) => keeps(checked, of),
-        Ty::Result(a, b) => keeps(checked, a).or_else(|| keeps(checked, b)),
-        Ty::Tuple(all) => all.iter().find_map(|ty| keeps(checked, ty)),
+        Ty::Array(of) | Ty::Fixed(of, _) => keeps(of),
+        Ty::Named(_, args) if args.iter().any(sees) => Some(ty.clone()),
+        Ty::Option(of) => keeps(of),
+        Ty::Result(a, b) => keeps(a).or_else(|| keeps(b)),
+        Ty::Tuple(all) => all.iter().find_map(keeps),
         _ => None,
     }
 }
