@@ -1,9 +1,9 @@
 //! A tag of the host's: `<view>`, `<text>`, `<input>`.
 
-use super::build::At;
-use super::tags::{self, escaped, is_color, json, literal};
 use super::Lower;
+use super::build::At;
 use super::events::is_handler;
+use super::tags::{self, escaped, is_color, json, literal};
 use crate::ast::{Cond, Element, Expr, ExprKind, Inside, Stmt, StmtKind};
 use crate::diag::{Res, fail, fail_with};
 use crate::types::Ty;
@@ -157,9 +157,8 @@ impl Lower {
         let name = self.fresh("c");
         out.push(at.keep(&name, Some(Ty::Bool), cond));
         said.mix(at, &name);
-        let raw = |text: String| {
-            vec![at.stmt(StmtKind::Expr(at.patch("raw", vec![at.text(text)])))]
-        };
+        let raw =
+            |text: String| vec![at.stmt(StmtKind::Expr(at.patch("raw", vec![at.text(text)])))];
         let (cond, other) = (Cond::Test(at.name(name)), Some(raw(b)));
         said.write.push(at.stmt(StmtKind::If { cond, then: raw(a), other }));
     }

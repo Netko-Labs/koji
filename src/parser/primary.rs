@@ -1,6 +1,8 @@
 use super::Parser;
 use super::exprs::{SHIFT, at};
-use crate::ast::{Arg, Arm, ArrowBody, Expr, ExprKind, MatchPattern, Pattern, Stmt, StmtKind, TemplatePart};
+use crate::ast::{
+    Arg, Arm, ArrowBody, Expr, ExprKind, MatchPattern, Pattern, Stmt, StmtKind, TemplatePart,
+};
 use crate::diag::{Res, fail};
 use crate::lexer::{Part, Tok, Token};
 

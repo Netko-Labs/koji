@@ -6,8 +6,8 @@ use super::unify::VarKind;
 use super::{Binding, Checker, FunDecl};
 use crate::ast::{self, Arg, ExprKind, Mode};
 use crate::diag::{Res, fail, fail_with};
-use crate::jsx::UI;
 use crate::hir::{Callee, Expr, Kind};
+use crate::jsx::UI;
 use crate::types::Ty;
 use std::rc::Rc;
 
@@ -181,7 +181,7 @@ impl Checker<'_> {
             {
                 if given == UI {
                     let message = format!("`{name}` does not give an Element");
-                    return fail_with(line, message, "text goes in a tag of its own: `<text>…</text>`");
+                    return fail_with(line, message, "text goes in `<text>…</text>`");
                 }
                 return fail(line, format!("`{name}` has no parameter `{given}`"));
             }
@@ -212,7 +212,11 @@ impl Checker<'_> {
                 }
                 (None, None) if param.name == UI => {
                     let message = format!("`{name}` gives an Element, and nothing here shows it");
-                    return fail_with(line, message, format!("return it, or write `{{{name}(…)}}` between tags"));
+                    return fail_with(
+                        line,
+                        message,
+                        format!("return it, or write `{{{name}(…)}}` between tags"),
+                    );
                 }
                 (None, None) => return fail(line, format!("`{name}` also needs `{}`", param.name)),
             });

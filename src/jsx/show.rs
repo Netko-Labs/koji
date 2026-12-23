@@ -169,13 +169,7 @@ impl Lower {
     }
 
     /// `xs.map((x, i) => <view/>)` is a loop.
-    fn each(
-        &mut self,
-        over: Expr,
-        params: Vec<Pattern>,
-        body: ArrowBody,
-        at: At,
-    ) -> Res<StmtKind> {
+    fn each(&mut self, over: Expr, params: Vec<Pattern>, body: ArrowBody, at: At) -> Res<StmtKind> {
         let mut mutable = false;
         let mut params = params.into_iter().map(|pattern| match pattern {
             Pattern::Mut(name) => {
@@ -209,5 +203,6 @@ pub fn done(at: At) -> Expr {
 }
 
 fn text_goes_in_text<T>(line: u32) -> Res<T> {
-    fail_with(line, "this is not an element", "text goes in a tag of its own: `<text>…</text>`")
+    let help = "text goes in `<text>…</text>`, and an element comes from a function: `{head()}`";
+    fail_with(line, "this is not an element", help)
 }

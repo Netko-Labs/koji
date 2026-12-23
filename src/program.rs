@@ -27,6 +27,7 @@ const IMPORTED: &[(&str, &str)] = &[
     ("std/ui", include_str!("../std/ui.koji")),
     ("std/tags", include_str!("../std/tags.koji")),
     ("std/window", include_str!("../std/window.koji")),
+    ("std/order", include_str!("../std/order.koji")),
     ("std/patch", include_str!("../std/patch.koji")),
     ("std/event", include_str!("../std/event.koji")),
     ("std/test", include_str!("../std/test.koji")),

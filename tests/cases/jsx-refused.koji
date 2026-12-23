@@ -1,0 +1,130 @@
+// === a prop that no tag has
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view gpa={2} /> // ! did you mean `gap`?
+}
+// === a tag that is not one
+import { Element } from 'std/ui'
+function card(): Element {
+  return <div /> // ! there is no `<div>`
+}
+// === a word that is not a direction
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view direction="rows" /> // ! rows
+}
+// === text where a number goes
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view gap="2" /> // ! f32
+}
+// === a colour that is not one
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view background="#12345g" /> // ! is not a colour
+}
+// === the same prop twice
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view gap={1} gap={2} /> // ! is here twice
+}
+// === text straight in a view
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view>hello</view> // ! `<text>…</text>`
+}
+// === a number straight in a view
+import { Element } from 'std/ui'
+function card(n: u32): Element {
+  return (
+    <view>
+      {n} // ! this is not an element
+    </view>
+  )
+}
+// === an element in a text
+import { Element } from 'std/ui'
+function card(): Element {
+  return <text><view /></text> // ! `<text>` holds text
+}
+// === something inside an input
+import { Element } from 'std/ui'
+function card(): Element {
+  return <input value="a">b</input> // ! nothing goes inside `<input>`
+}
+// === an element kept for later
+import { Element } from 'std/ui'
+function card(): Element {
+  const head = <text>a</text>
+  return <view>{head}</view> // ! an element comes from a function
+}
+// === an element nobody could show
+import { Element } from 'std/ui'
+function card(): Element {
+  const head = <text>a</text> // ! an element is shown where it stands
+  return null
+}
+// === text from a function shown as an element
+import { Element } from 'std/ui'
+function name(): string { return 'a' }
+function card(): Element {
+  return <view>{name()}</view> // ! `name` does not give an Element
+}
+// === an element nobody shows
+import { Element } from 'std/ui'
+function head(): Element { return <text>a</text> }
+function main() {
+  head() // ! `head` gives an Element, and nothing here shows it
+}
+// === a tag closed by another
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view><text>a</view></text> // ! where `</text>` should be
+}
+// === a tag that never closes
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view>
+} // ! comes before `</view>`
+// === a handler that is not a function
+import { Element } from 'std/ui'
+function card(n: u32): Element {
+  return <view onPress={n + 1} /> // ! this takes a function
+}
+// === a handler that wants more than there is
+import { Element } from 'std/ui'
+function card(): Element {
+  return <input onChange={(value, more) => {}} /> // ! hands over 1, not 2
+}
+// === props all at once
+import { Element } from 'std/ui'
+function card(): Element {
+  return <view {...style} /> // ! a tag takes its props by name
+}
+// === a component without what it needs
+import { Element } from 'std/ui'
+function Badge(text: string): Element { return <text>{text}</text> }
+function card(): Element {
+  return <Badge /> // ! `Badge` also needs `text`
+}
+// === a component given what it does not take
+import { Element } from 'std/ui'
+function Badge(text: string): Element { return <text>{text}</text> }
+function card(): Element {
+  return <Badge text="a" loud /> // ! `Badge` has no parameter `loud`
+}
+// === a function given for something other than an event
+import { Element } from 'std/ui'
+function Badge(text: () => string): Element { return <text>{text()}</text> } // ! gives an Element
+// === a view without the import
+function card(): u32 {
+  return <view /> // ! return it from a function that gives an `Element`
+}
+// === a return from a loop inside a map
+import { Element } from 'std/ui'
+function card(xs: u32[]): Element {
+  return <view>{xs.map(x => {
+    for (const y of xs) { if (y == x) return null } // ! this `return` is in a loop
+    return <text>{x}</text>
+  })}</view>
+}

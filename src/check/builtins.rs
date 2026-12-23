@@ -4,8 +4,8 @@ use super::literals::Piece;
 use super::{Checker, Shape};
 use crate::ast::{self, Arg};
 use crate::diag::{Res, fail, fail_with};
-use crate::jsx::INPUTS;
 use crate::hir::{Callee, Expr, Kind, Stmt};
+use crate::jsx::INPUTS;
 use crate::types::{Ty, is_float};
 
 const FLOAT_MATH: &[&str] = &[

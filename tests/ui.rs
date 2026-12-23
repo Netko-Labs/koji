@@ -16,7 +16,9 @@ fn drawn(node: &Node) -> String {
 /// another. Both have to end up with the same, every time.
 #[test]
 fn changes_add_up_to_the_whole() {
-    for args in [&["run", "tests/ui/shuffle.koji"][..], &["run", "tests/ui/shuffle.koji", "--sanitize"]] {
+    for args in
+        [&["run", "tests/ui/shuffle.koji"][..], &["run", "tests/ui/shuffle.koji", "--sanitize"]]
+    {
         let run = koji(args);
         assert!(run.ok, "{}", run.err);
         let lines: Vec<&str> = run.out.lines().collect();

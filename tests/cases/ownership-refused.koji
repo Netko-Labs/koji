@@ -331,3 +331,9 @@ function main() {
   let xs: u32[] = [1, 2, 3, 4]
   for (mut [a, b] of zip(xs[:2], xs[2:])) a = b // ! `xs`
 }
+// === a function that changes what it is lent, not told to
+function once(mut out: string, write: (mut out: string) => void) { write(out) } // ! write `mut` before it
+test 'it' {
+  let out = ''
+  once(mut out, to => { to.append('a') })
+}

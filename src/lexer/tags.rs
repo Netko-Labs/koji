@@ -106,8 +106,8 @@ impl Lexer<'_> {
                 b'}' => {
                     return fail_with(
                         self.line,
-                        "`}` closes nothing here",
-                        "to show one, write `{'}'}`",
+                        format!("`}}` comes before `</{name}>`"),
+                        "close the tag first, or write `{'}'}` to show one",
                     );
                 }
                 b'<' if self.peek(1) == b'/' => {

@@ -14,10 +14,10 @@ pub use build::{INPUTS, UI};
 
 use std::collections::{HashMap, HashSet};
 
-use build::At;
 use crate::ast::{Expr, ExprKind, Function, Item, Mode, Param, Stmt, StmtKind};
 use crate::diag::{Res, fail_with};
 use crate::types::Ty;
+use build::At;
 
 const LIBRARY: &str = "std/ui";
 const VOCABULARY: &str = "std/tags";
@@ -100,7 +100,10 @@ impl Lower {
                 if !events::is_handler(&param.name) || **gives != Ty::Unit {
                     return fail_with(
                         f.line,
-                        format!("`{}` is a function, and `{}` gives an Element", param.name, f.name),
+                        format!(
+                            "`{}` is a function, and `{}` gives an Element",
+                            param.name, f.name
+                        ),
                         "it can take ones that say something happened: `onPick: (id: u32) => void`",
                     );
                 }

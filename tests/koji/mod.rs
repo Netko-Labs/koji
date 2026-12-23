@@ -24,6 +24,7 @@ pub fn koji(args: &[&str]) -> Run {
     }
 }
 
+#[allow(dead_code)]
 pub fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("koji-test-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

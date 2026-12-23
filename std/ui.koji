@@ -3,6 +3,7 @@
 // and writes down only what is new: there is no tree to build and compare.
 
 import { Event } from 'std/event'
+import { Node, arrange } from 'std/order'
 import { Patch } from 'std/patch'
 
 export type Element = {}
@@ -15,12 +16,6 @@ const HEARD = 3
 
 const NONE = usize.MAX
 const KEYED: u64 = 1 << 63
-
-// What the host has, parents before children: `end` is where the next one
-// that is not inside starts. `name` is the tag in the source and its key,
-// `sum` a number of all it says, `inputs` one of all that went into the
-// component it is the whole of, and `rank` where it stood before.
-type Node = { name: u64, sum: u64, inputs: u64, end: usize, id: u32, rank: u32 }
 
 // Where the elements around this one were.
 type Level = {
@@ -230,7 +225,7 @@ export class Ui {
     if (this.still) this.part()
     if (this.at < this.stop || this.from < this.passed.length) this.drop()
     const { node, at, stop, from, scope, fresh, moved } = this.levels.pop()!
-    if (this.moved) this.arrange(node)
+    if (this.moved) arrange(this.next, node, mut this.patch)
     this.next[node].end = this.next.length
     if (this.patch.fresh) this.patch.closes(fresh)
     this.at = at
@@ -320,40 +315,6 @@ export class Ui {
       if (was != NONE) this.patch.remove(this.nodes[was].id)
     }
     this.passed.truncate(this.from)
-  }
-
-  // Moves as few as it takes: the longest run already in order stays.
-  private arrange(parent: usize) {
-    let kids: usize[] = []
-    let at = parent + 1
-    while (at < this.next.length) {
-      kids.push(at)
-      at = this.next[at].end
-    }
-    // For a run of each length, the kid that ends it soonest.
-    let ends: usize[] = []
-    let before: usize[] = []
-    for (const [i, kid] of kids.entries()) {
-      const rank = this.next[kid].rank
-      let low: usize = 0
-      let high = ends.length
-      while (low < high) {
-        const middle = (low + high) / 2
-        if (this.next[kids[ends[middle]]].rank <= rank) low = middle + 1 else high = middle
-      }
-      before.push(low > 0 ? ends[low - 1] : NONE)
-      if (low == ends.length) ends.push(i) else ends[low] = i
-    }
-    let stays = ends.length > 0 ? ends[-1] : NONE
-    for (const back of 0..kids.length) {
-      const i = kids.length - 1 - back
-      if (i == stays) {
-        stays = before[i]
-      } else {
-        const next = back > 0 ? this.next[kids[i + 1]].id : null
-        this.patch.move(this.next[kids[i]].id, this.next[parent].id, next)
-      }
-    }
   }
 
   // The way to the element an event is for, past all that is not around it.

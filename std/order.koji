@@ -1,0 +1,42 @@
+// The tree as the host has it, and how to bring what is in it in order.
+
+import { Patch } from 'std/patch'
+
+// What the host has, parents before children: `end` is where the next one
+// that is not inside starts. `name` is the tag in the source and its key,
+// `sum` a number of all it says, `inputs` one of all that went into the
+// component it is the whole of, and `rank` where it stood before.
+export type Node = { name: u64, sum: u64, inputs: u64, end: usize, id: u32, rank: u32 }
+
+// Moves what is in `parent` to where `nodes` has it, as little as it takes:
+// the longest run that is in order already stays.
+export function arrange(nodes: Node[], parent: usize, mut patch: Patch) {
+  let kids: usize[] = []
+  let at = parent + 1
+  while (at < nodes.length) {
+    kids.push(at)
+    at = nodes[at].end
+  }
+  // For a run of each length, the kid that ends it soonest, and for each kid
+  // the one before it in its run.
+  let ends: usize[] = []
+  let before: (usize | null)[] = []
+  for (const [i, kid] of kids.entries()) {
+    let low: usize = 0
+    let high = ends.length
+    while (low < high) {
+      const middle = (low + high) / 2
+      if (nodes[kids[ends[middle]]].rank <= nodes[kid].rank) low = middle + 1 else high = middle
+    }
+    before.push(low > 0 ? ends[low - 1] : null)
+    if (low == ends.length) ends.push(i) else ends[low] = i
+  }
+  let stays: usize | null = ends.last()
+  let next: u32 | null = null
+  for (const back of 1..=kids.length) {
+    const i = kids.length - back
+    const id = nodes[kids[i]].id
+    if (stays == i) stays = before[i] else patch.move(id, nodes[parent].id, next)
+    next = id
+  }
+}
