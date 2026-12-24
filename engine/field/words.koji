@@ -1,0 +1,186 @@
+// Steps through a text, in bytes: by what people count as one character, by words, by lines.
+
+type Class = 'word' | 'space' | 'newline' | 'other'
+
+const NEWLINE: u8 = 10
+const JOINER: u32 = 0x200d
+
+// The character that begins at `at`, and 0 at the end.
+export function codeAt(bytes: u8[], at: usize): u32 {
+  if (at >= bytes.length) return 0
+  const first = u32(bytes[at])
+  if (first < 0x80) return first
+  let code = first & (first < 0xe0 ? 31 : first < 0xf0 ? 15 : 7)
+  let next = at + 1
+  while (next < bytes.length && bytes[next] & 0xc0 == 0x80) {
+    code = code << 6 | u32(bytes[next] & 63)
+    next += 1
+  }
+  return code
+}
+
+function forward(bytes: u8[], at: usize): usize {
+  let to = at + 1
+  while (to < bytes.length && bytes[to] & 0xc0 == 0x80) to += 1
+  return min(to, bytes.length)
+}
+
+export function back(bytes: u8[], at: usize): usize {
+  let to = at
+  while (to > 0) {
+    to -= 1
+    if (bytes[to] & 0xc0 != 0x80) break
+  }
+  return to
+}
+
+// Whether it belongs to the character before it, whatever that is: accents, variants, skin tones.
+function joins(code: u32): bool {
+  if (code < 0x300) return false
+  return code < 0x370 || 0x483 <= code < 0x48a || 0x591 <= code < 0x5be || 0x610 <= code < 0x61b
+    || 0x64b <= code < 0x660 || 0x93a <= code < 0x93d || 0x93e <= code < 0x950 || 0xe31 == code
+    || 0xe34 <= code < 0xe3b || 0xe47 <= code < 0xe4f || 0x1ab0 <= code < 0x1b00 || 0x1dc0 <= code < 0x1e00
+    || code == JOINER || 0x20d0 <= code < 0x2100 || 0x302a <= code < 0x3030 || 0x3099 <= code < 0x309b
+    || 0xfe00 <= code < 0xfe10 || 0xfe20 <= code < 0xfe30 || 0x1f3fb <= code < 0x1f400
+    || 0xe0020 <= code < 0xe0080 || 0xe0100 <= code < 0xe01f0
+}
+
+// Whether it always begins a character of its own, whatever is before it.
+function begins(code: u32): bool {
+  return code < 0x300 && code != u32(NEWLINE) || 0x2e80 <= code < 0x302a || 0x3041 <= code < 0x3099
+    || 0x30a0 <= code < 0xa660
+}
+
+function isFlag(code: u32): bool {
+  return 0x1f1e6 <= code < 0x1f200
+}
+
+// Letters of Hangul that make one syllable: first ones, then vowels, then last ones.
+function isJamo(code: u32): bool {
+  return 0x1160 <= code < 0x1200
+}
+
+function takesJamo(code: u32): bool {
+  return 0x1100 <= code < 0x1200 || 0xac00 <= code < 0xd7a4
+}
+
+// Where the character at `at` ends.
+export function after(text: string, at: usize): usize {
+  const bytes = text.bytes()
+  if (at >= bytes.length) return bytes.length
+  let last = codeAt(bytes, at)
+  let flag = isFlag(last)
+  let to = forward(bytes, at)
+  while (to < bytes.length) {
+    const next = codeAt(bytes, to)
+    const more = joins(next) || last == JOINER && next >= 0x2190 || flag && isFlag(next)
+      || takesJamo(last) && isJamo(next) || last == 13 && next == 10
+    if (!more) break
+    flag = false
+    last = next
+    to = forward(bytes, to)
+  }
+  return to
+}
+
+// Where the character that ends at `at` begins.
+export function before(text: string, at: usize): usize {
+  const bytes = text.bytes()
+  if (at == 0) return 0
+  let from = back(bytes, at)
+  while (from > 0 && !begins(codeAt(bytes, from))) from = back(bytes, from)
+  while (true) {
+    const next = after(text, from)
+    if (next >= at) return from
+    from = next
+  }
+}
+
+function classOf(code: u32): Class {
+  if (code == u32(NEWLINE)) return 'newline'
+  if (code < 0x80) {
+    if (code == 32 || 9 <= code <= 13) return 'space'
+    return 48 <= code <= 57 || 65 <= code <= 90 || 97 <= code <= 122 || code == 95 ? 'word' : 'other'
+  }
+  if (code == 0xa0 || 0x2000 <= code <= 0x200a || code == 0x2028 || code == 0x202f || code == 0x3000) return 'space'
+  if (code < 0xc0) return code == 0xaa || code == 0xb5 || code == 0xba ? 'word' : 'other'
+  return code == 0xd7 || code == 0xf7 || 0x2010 <= code < 0x2c00 || 0x3001 <= code < 0x3005 || 0x3008 <= code < 0x3021
+    || 0xff01 <= code < 0xff10 || 0x1f000 <= code < 0x1fb00 ? 'other' : 'word'
+}
+
+// The start of the word that is around `at` or before it.
+export function wordBefore(text: string, at: usize): usize {
+  const bytes = text.bytes()
+  let to = at
+  while (to > 0 && classOf(codeAt(bytes, back(bytes, to))) != 'word') to = back(bytes, to)
+  while (to > 0 && classOf(codeAt(bytes, back(bytes, to))) == 'word') to = back(bytes, to)
+  return to
+}
+
+// The end of the word that is around `at` or after it.
+export function wordAfter(text: string, at: usize): usize {
+  const bytes = text.bytes()
+  let to = at
+  while (to < bytes.length && classOf(codeAt(bytes, to)) != 'word') to = forward(bytes, to)
+  while (to < bytes.length && classOf(codeAt(bytes, to)) == 'word') to = forward(bytes, to)
+  return to
+}
+
+// What a double click selects: a word, or a run of spaces or of signs.
+export function wordAt(text: string, at: usize): [usize, usize] {
+  const bytes = text.bytes()
+  let from = at
+  if (from >= bytes.length || bytes[from] == NEWLINE) {
+    if (from == 0 || bytes[from - 1] == NEWLINE) return [at, at]
+    from = back(bytes, from)
+  }
+  const kind = classOf(codeAt(bytes, from))
+  let to = forward(bytes, from)
+  while (from > 0 && classOf(codeAt(bytes, back(bytes, from))) == kind) from = back(bytes, from)
+  while (to < bytes.length && classOf(codeAt(bytes, to)) == kind) to = forward(bytes, to)
+  return [from, to]
+}
+
+// From one line break to the next, neither of them included.
+export function lineAt(text: string, at: usize): [usize, usize] {
+  const bytes = text.bytes()
+  let [from, to] = [at, at]
+  while (from > 0 && bytes[from - 1] != NEWLINE) from -= 1
+  while (to < bytes.length && bytes[to] != NEWLINE) to += 1
+  return [from, to]
+}
+
+function characters(text: string): usize[] {
+  let ends: usize[] = []
+  let at: usize = 0
+  while (at < text.length) {
+    at = after(text, at)
+    ends.push(at)
+  }
+  let back = text.length
+  for (const i of 0..ends.length) {
+    const start = i + 1 < ends.length ? ends[ends.length - 2 - i] : 0
+    back = before(text, back)
+    assert back == start
+  }
+  return ends
+}
+
+test 'characters are what people count' {
+  assert characters('né🎏') == [1, 3, 7]
+  assert characters('e\u{301}x') == [3, 4]
+  assert characters('👩‍👩‍👧a') == [18, 19]
+  assert characters('👍🏽👍') == [8, 12]
+  assert characters('🇯🇵🇪🇸') == [8, 16]
+  assert characters('한') == [3] && characters('a\r\nb') == [1, 3, 4]
+  assert characters('日本語') == [3, 6, 9]
+}
+
+test 'words' {
+  const text = 'one, two  três'
+  assert wordBefore(text, 8) == 5 && wordBefore(text, 5) == 0 && wordBefore(text, 0) == 0
+  assert wordAfter(text, 0) == 3 && wordAfter(text, 3) == 8 && wordAfter(text, 8) == text.length
+  assert wordAt(text, 6) == [5, 8] && wordAt(text, 9) == [8, 10] && wordAt(text, 3) == [3, 4]
+  assert wordAt(text, text.length) == [10, text.length]
+  assert lineAt('ab\ncd\n', 4) == [3, 5] && lineAt('ab\ncd\n', 6) == [6, 6] && wordAt('a\n\n', 2) == [2, 2]
+}
