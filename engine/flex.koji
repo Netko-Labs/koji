@@ -1,10 +1,19 @@
 // Where everything goes: flexbox, as mirin's host does it with taffy.
 
+import { Fields } from './field'
+import { place } from './flex/place'
+import { heightAt, saidHeight, widthIn } from './flex/sizes'
 import { Look } from './look'
-import { Tree } from './tree'
+import { NEW, NONE, ORDER, Tree } from './tree'
 import { Type } from './type'
 
 // Lays out what `tree.state` says needs it, in a window of this size. Leaves alone what cannot have moved.
-export function arrange(mut tree: Tree, looks: Look[], mut type: Type, width: f32, height: f32) {
-  panic('not written yet')
+export function arrange(mut tree: Tree, looks: Look[], mut type: Type, fields: Fields, width: f32, height: f32) {
+  const root = tree.root
+  if (root == NONE) return
+  const comes = tree.state[root] & NEW != 0
+  const w = widthIn(root, {}, width, width, mut tree, looks, mut type, fields)
+  const h = heightAt(root, w, height, mut tree, looks, mut type, fields)
+  place(root, 0, 0, w, h, saidHeight(looks[tree.look[root]], w, height) != null, mut tree, looks, mut type, fields)
+  if (comes) tree.mark(root, ORDER)
 }

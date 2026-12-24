@@ -1,16 +1,9 @@
 // What is at a place in the window.
 
-import { Look } from '../look'
+import { Look, cuts } from '../look'
 import { Kind, NONE, Tree } from '../tree'
 
-// A pixel's part of a pixel, for what fits its place but for a rounding.
-const SAME: f32 = 0.01
-
 export type Corner = { x: f32 = 0, y: f32 = 0 }
-
-function cuts(look: Look): bool {
-  return look.scroll || look.scrollX || look.clip
-}
 
 // Whether the pointer means anything to it. What it means nothing to lets through to what is behind.
 function hears(tree: Tree, look: Look, slot: u32): bool {
@@ -21,39 +14,22 @@ function hears(tree: Tree, look: Look, slot: u32): bool {
     || (look.pressedBackground | look.pressedBorderColor) != 0
 }
 
-// Which elements have something in them that sticks out, so that a place outside of them can be inside of that.
-export function spilling(tree: Tree, looks: Look[], mut out: bool[]) {
-  out.clear()
-  out.resize(usize(tree.top), false)
-  const { x, y, w, h, parent, look } = tree
-  for (const slot of 0..usize(tree.top)) {
-    const around = parent[slot]
-    if (around == NONE) continue
-    const sticks = x[slot] < -SAME || y[slot] < -SAME || x[slot] + w[slot] > w[around] + SAME
-      || y[slot] + h[slot] > h[around] + SAME
-    if (!sticks) continue
-    let at = around
-    while (at != NONE && look[at] != NONE && !out[at] && !cuts(looks[look[at]])) {
-      out[at] = true
-      at = parent[at]
-    }
-  }
-}
-
-// The innermost element in front that hears the pointer, or NONE. `x` and `y` are from the corner of what is
-// around `slot`, scrolled as it is.
-export function under(tree: Tree, looks: Look[], spills: bool[], slot: u32, x: f32, y: f32): u32 {
+// All that hears the pointer at a place, from the front, into `out`. True if the last of them lets nothing
+// through. `x` and `y` are from the corner of what is around `slot`, scrolled as it is.
+export function under(tree: Tree, looks: Look[], slot: u32, x: f32, y: f32, mut out: u32[]): bool {
   const [left, top] = [x - tree.x[slot], y - tree.y[slot]]
   const within = left >= 0 && top >= 0 && left < tree.w[slot] && top < tree.h[slot]
-  if (!within && !spills[slot]) return NONE
+  if (!within && (!tree.spills[slot] || cuts(looks[tree.look[slot]]))) return false
   let inside = tree.last[slot]
   const [innerX, innerY] = [left + tree.scrollX[slot], top + tree.scrollY[slot]]
   while (inside != NONE) {
-    const found = under(tree, looks, spills, inside, innerX, innerY)
-    if (found != NONE) return found
+    if (under(tree, looks, inside, innerX, innerY, mut out)) return true
     inside = tree.before[inside]
   }
-  return within && hears(tree, looks[tree.look[slot]], slot) ? slot : NONE
+  const look = looks[tree.look[slot]]
+  if (!within || !hears(tree, look, slot)) return false
+  out.push(slot)
+  return look.occlude
 }
 
 // Where the corner of an element is, from that of the window.
@@ -68,6 +44,26 @@ export function corner(tree: Tree, slot: u32): Corner {
   return { x, y }
 }
 
+export type Seat = { x: f32, y: f32, w: f32, h: f32 }
+
+// Where it is seen, on whole device pixels as mirin has them: a corner is rounded from the rounded one around it,
+// and a size is from edge to edge.
+export function seat(tree: Tree, slot: u32, scale: f32): Seat {
+  const { x, y } = corner(tree, slot)
+  let [left, top, at] = [f32(0), f32(0), slot]
+  while (at != NONE) {
+    left += round(tree.x[at] * scale)
+    top += round(tree.y[at] * scale)
+    at = tree.parent[at]
+    if (at == NONE) break
+    left -= round(tree.scrollX[at] * scale)
+    top -= round(tree.scrollY[at] * scale)
+  }
+  const w = round((x + tree.w[slot]) * scale) - round(x * scale)
+  const h = round((y + tree.h[slot]) * scale) - round(y * scale)
+  return { x: left / scale, y: top / scale, w: w / scale, h: h / scale }
+}
+
 // For tests: an element that is somewhere already.
 export function placed(mut tree: Tree, kind: Kind, look: u32, parent: u32, x: f32, y: f32, w: f32, h: f32): u32 {
   const slot = tree.add(kind, u32(tree.count()) + 1, look, parent)
@@ -78,14 +74,29 @@ export function placed(mut tree: Tree, kind: Kind, look: u32, parent: u32, x: f3
   return slot
 }
 
-function found(tree: Tree, looks: Look[], x: f32, y: f32): u32 {
-  let spills: bool[] = []
-  spilling(tree, looks, mut spills)
-  return under(tree, looks, spills, tree.root, x, y)
+// As `flex.koji` says it: whether something in an element sticks out of it.
+export function spill(mut tree: Tree, looks: Look[]) {
+  for (const slot of 0..tree.top) {
+    const around = tree.parent[slot]
+    if (around == NONE) continue
+    const { x, y, w, h } = tree
+    if (x[slot] >= 0 && y[slot] >= 0 && x[slot] + w[slot] <= w[around] && y[slot] + h[slot] <= h[around]) continue
+    let at = around
+    while (at != NONE && !tree.spills[at]) {
+      tree.spills[at] = true
+      at = cuts(looks[tree.look[at]]) ? NONE : tree.parent[at]
+    }
+  }
+}
+
+function first(tree: Tree, looks: Look[], x: f32, y: f32): u32 {
+  let all: u32[] = []
+  under(tree, looks, tree.root, x, y, mut all)
+  return all.at(0) ?? NONE
 }
 
 test 'the innermost in front, through cuts and what sticks out' {
-  const looks: Look[] = [{}, { onPress: true }, { scroll: true }, { clip: true }]
+  const looks: Look[] = [{}, { onPress: true }, { scroll: true }, { clip: true }, { occlude: true }]
   let tree = new Tree()
   const root = placed(mut tree, 'view', 0, NONE, 0, 0, 100, 100)
   const list = placed(mut tree, 'view', 2, root, 0, 20, 100, 50)
@@ -97,11 +108,20 @@ test 'the innermost in front, through cuts and what sticks out' {
   const cut = placed(mut tree, 'view', 3, root, 80, 0, 10, 10)
   placed(mut tree, 'view', 1, cut, 5, 5, 10, 10)
   const cover = placed(mut tree, 'view', 0, root, 0, 0, 100, 100)
-  assert found(tree, looks, 5, 65) == row && found(tree, looks, 5, 25) == list && found(tree, looks, 85, 67) == button && found(tree, looks, 5, 75) == NONE
-  assert found(tree, looks, 55, 85) == far && found(tree, looks, 87, 7) == tree.at(9) && found(tree, looks, 92, 12) == NONE
+  spill(mut tree, looks)
+  assert first(tree, looks, 5, 65) == row && first(tree, looks, 5, 25) == list && first(tree, looks, 85, 67) == button && first(tree, looks, 5, 75) == NONE
+  assert first(tree, looks, 55, 85) == far && first(tree, looks, 87, 7) == tree.at(9) && first(tree, looks, 92, 12) == NONE
   tree.scrollY[list] = 30
-  assert found(tree, looks, 5, 35) == row && found(tree, looks, 85, 37) == button && found(tree, looks, 5, 65) == list
+  assert first(tree, looks, 5, 35) == row && first(tree, looks, 85, 37) == button && first(tree, looks, 5, 65) == list
   assert corner(tree, button) == Corner({ x: 80, y: 35 })
+  tree.y[button] += 0.6
+  tree.h[button] += 0.3
+  assert seat(tree, button, 1) == Seat({ x: 80, y: 36, w: tree.w[button], h: round(tree.h[button]) })
+  assert seat(tree, button, 2).y == 35.5
   tree.look[cover] = 1
-  assert found(tree, looks, 5, 35) == cover
+  let all: u32[] = []
+  assert !under(tree, looks, tree.root, 5, 35, mut all) && all == [cover, row, list]
+  all.clear()
+  tree.look[cover] = 4
+  assert under(tree, looks, tree.root, 5, 35, mut all) && all == [cover]
 }

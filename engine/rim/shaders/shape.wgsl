@@ -124,45 +124,47 @@ fn blurred(seen: Seen, from_middle: vec2<f32>) -> f32 {
     return seen.round.w * (erf(seen.edge.z * (seen.edge.w + d)) - erf(seen.edge.z * d));
 }
 
+// The fill, and the border as a layer of its own over it. Premultiplied, like all that `fragment` works with.
 fn box(seen: Seen, from_middle: vec2<f32>) -> vec4<f32> {
+    let fill = over_nothing(seen.fill);
     let radius = seen.round.x;
     let border = select(seen.round.y, -0.5, seen.round.y == 0.0);
     let past = abs(from_middle) - seen.rect.zw;
     let corner = past + radius;
     let straight = past + border;
     if (max(straight.x, straight.y) < -0.5 && min(corner.x, corner.y) < 0.0) {
-        return seen.fill;
+        return fill;
     }
     let outer = outside(corner, radius);
+    let there = saturate(0.5 - outer);
     var inner = -max(straight.x, straight.y);
     if (min(corner.x, corner.y) > 0.0) {
         inner = select(-(outer + border), -1.0, max(straight.x, straight.y) > 0.0);
     }
-    var colour = seen.fill;
-    if (max(inner, outer) < 0.5) {
-        let edge = seen.edge;
-        let alpha = edge.a + colour.a * (1.0 - edge.a);
-        let both = edge.rgb * edge.a + colour.rgb * colour.a * (1.0 - edge.a);
-        colour = mix(colour, vec4<f32>(both / max(alpha, 1e-6), alpha), saturate(0.5 - inner));
-    }
-    return vec4<f32>(colour.rgb, colour.a * saturate(0.5 - outer));
+    let edge = over_nothing(seen.edge) * there * saturate(0.5 - inner);
+    return edge + fill * there * (1.0 - edge.a);
+}
+
+fn over_nothing(colour: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(colour.rgb * colour.a, colour.a);
 }
 
 @fragment
 fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     let from_middle = seen.position.xy - seen.rect.xy;
-    var colour = seen.fill;
+    var colour: vec4<f32>;
     if (seen.kind == GLYPH) {
-        colour.a *= coverage(seen);
+        colour = over_nothing(seen.fill) * coverage(seen);
     } else if (seen.kind == SHADOW) {
+        colour = over_nothing(seen.fill);
         if (seen.edge.z > 1e5) {
-            colour.a *= saturate(0.5 - outside(abs(from_middle) - seen.rect.zw + seen.round.x, seen.round.x));
+            colour *= saturate(0.5 - outside(abs(from_middle) - seen.rect.zw + seen.round.x, seen.round.x));
         } else {
-            colour.a *= blurred(seen, from_middle);
+            colour *= blurred(seen, from_middle);
         }
         if (seen.place.z > 0.0) {
             let caster = abs(seen.position.xy - seen.place.xy) - seen.place.zw;
-            colour.a *= saturate(0.5 + outside(caster + seen.round.x, seen.round.x));
+            colour *= saturate(0.5 + outside(caster + seen.round.x, seen.round.x));
         }
     } else {
         colour = box(seen, from_middle);
@@ -170,7 +172,7 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     if (layer.radius > 0.0) {
         let half = 0.5 * (layer.cut.zw - layer.cut.xy);
         let corner = abs(seen.position.xy - layer.cut.xy - half) - half + layer.radius;
-        colour.a *= saturate(0.5 - outside(corner, layer.radius));
+        colour *= saturate(0.5 - outside(corner, layer.radius));
     }
-    return vec4<f32>(colour.rgb * colour.a, colour.a);
+    return colour;
 }

@@ -1,0 +1,146 @@
+import { Easel } from './easel'
+import { BOX, SHADOW } from '../rim'
+import { Kind, NONE, PAINT } from '../tree'
+
+
+// A row of cards in a view that scrolls, under a line of text.
+function list(count: usize): string {
+  let out = '{"type":"view","props":{"background":"#ffffff","fill":true},"children":[{"type":"text","props":{"id":"2"},"children":["Cards"]},{"type":"view","props":{"scroll":true,"flex":1,"id":"3"},"children":['
+  for (const i of 0..count) {
+    if (i > 0) out += ','
+    out += `{"type":"view","props":{"height":30,"shrink":false,"background":"#eeeeee","hoverBackground":"#dddddd","id":"${10 + i * 2}"},"children":[{"type":"text","props":{"id":"${11 + i * 2}"},"children":["card ${i}"]}]}`
+  }
+  return `${out}]}]}`
+}
+
+test 'only what is in sight is drawn, and only what changed is sent' {
+  let easel = new Easel()
+  easel.read(list(1000))
+  easel.frame()
+  const first = easel.sent()
+  assert 40 < first < 200
+  easel.hover(easel.tree.at(12))
+  easel.frame()
+  assert easel.sent() < 20 && easel.isRight()
+  easel.read('{"patch":[{"op":"set","id":"13","node":{"type":"text","props":{"id":"13"},"children":["card x"]}}]}')
+  easel.frame()
+  assert easel.sent() < 10 && easel.isRight()
+  const view = easel.tree.at(3)
+  let sent: usize = 0
+  for (const step of 1..20) {
+    easel.tree.scrollY[view] = f32(step) * 40
+    easel.tree.news = true
+    easel.frame()
+    if (easel.sent() == 0) sent += 1
+    assert easel.isRight()
+  }
+  assert sent > 13
+}
+
+test 'borders, shadows and what is cut' {
+  let easel = new Easel()
+  easel.read('{"type":"view","props":{"id":"1","width":100,"height":50,"borderWidth":1,"borderColor":"#000000","background":"#ffffff","cornerRadius":8,"padding":4,"shadow":"md"},"children":[]}')
+  easel.frame()
+  const plain = easel.seen()
+  const box = plain[plain.length - 1]
+  assert plain[0].kind == SHADOW && box.kind == BOX && box.border == 1 && box.edge == 0xff000000 && box.radius == 8 && box.w == 100
+  easel.read('{"type":"view","props":{"id":"1","width":100,"height":50,"borderTop":2,"borderColor":"#000000"},"children":[{"type":"view","props":{"id":"2","clip":true,"height":20,"opacity":0.5},"children":[{"type":"view","props":{"id":"3","height":40,"shrink":false,"background":"#ff0000"},"children":[]}]}]}')
+  easel.frame()
+  const seen = easel.seen()
+  assert seen.length == 2 && seen[0].fill == 0xff0000ff && [seen[0].y, seen[0].h] == [2, 40]
+  assert [seen[1].y, seen[1].h, seen[1].w] == [0, 2, 100] && seen[1].fill == 0xff000000
+  const cut = easel.sheets.draws[0]
+  assert [cut.top, cut.bottom, cut.opacity] == [2, 22, 0.5]
+}
+
+class Dice {
+  state: u32 = 0
+
+  of(count: usize): usize {
+    this.state = this.state.wrapMul(1664525).wrapAdd(1013904223)
+    return usize(this.state >> 8) % count
+  }
+}
+
+const LOOKS: string[] = [
+  '"background":"#ffffff","padding":3',
+  '"scroll":true,"width":120,"height":70,"borderWidth":1,"borderColor":"#111111","background":"#eeeeee"',
+  '"clip":true,"height":25,"width":90,"opacity":0.7',
+  '"hoverBackground":"#ff0000","hoverBorderColor":"#00ff00","borderWidth":1,"cornerRadius":5,"height":30',
+  '"direction":"row","gap":2.5,"borderBottom":1,"borderColor":"#222222"',
+  '"shadow":"md","background":"#333333","marginTop":6.3,"cornerRadius":20',
+  '"absolute":true,"left":-7,"top":12,"width":40,"height":40,"background":"#0000ff","borderWidth":2,"borderColor":"#ffff00"',
+  '"scroll":true,"scrollX":true,"flex":1,"focusRingColor":"#123456"',
+]
+const WORDS: string[] = ['"size":12,"underline":true', '"size":17,"color":"#ff00ff","hoverColor":"#00ffff"', '"truncate":true,"opacity":0.4']
+const SAYS: string[] = ['a', 'some more words to wrap in here', 'one two', '', 'Supercalifragilisticexpialidocious']
+
+function made(mut dice: Dice, id: usize): string {
+  const kind = dice.of(7)
+  if (kind == 0) return `{"type":"input","props":{"id":"${id}","value":"${SAYS[dice.of(5)]}","placeholder":"hint","borderColor":"#999999","width":${40 + dice.of(80)}}}`
+  if (kind < 3) return `{"type":"text","props":{${WORDS[dice.of(3)]},"id":"${id}"},"children":["${SAYS[dice.of(5)]}"]}`
+  return `{"type":"view","props":{${LOOKS[dice.of(8)]},"id":"${id}"},"children":[]}`
+}
+
+// Any of the views there are.
+function some(mut dice: Dice, easel: Easel, kind: Kind): u32 {
+  for (const _ of 0..50) {
+    const slot = easel.tree.at(u32(1 + dice.of(70)))
+    if (slot != NONE && easel.tree.kind[slot] == kind) return slot
+  }
+  return easel.tree.root
+}
+
+function change(mut dice: Dice, mut easel: Easel, id: usize) {
+  match (dice.of(10)) {
+    0 => {
+      const kind: Kind = dice.of(2) == 0 ? 'text' : 'view'
+      easel.hover(some(mut dice, easel, kind))
+    },
+    1 | 2 | 3 => {
+      const slot = some(mut dice, easel, 'view')
+      if (!easel.reader.looks[easel.tree.look[slot]].scroll) return
+      const { insideW, insideH, w, h } = easel.tree
+      easel.tree.scrollY[slot] = max(insideH[slot] - h[slot], 0) * f32(dice.of(11)) / 10
+      easel.tree.scrollX[slot] = max(insideW[slot] - w[slot], 0) * f32(dice.of(11)) / 10
+      easel.tree.bars[slot] = f32(dice.of(3)) / 2
+      easel.tree.news = true
+    },
+    9 => {
+      const kind: Kind = dice.of(2) == 0 ? 'input' : 'view'
+      const slot = some(mut dice, easel, kind)
+      for (const each of [easel.tree.focused, slot]) if (each != NONE) easel.tree.mark(each, PAINT)
+      easel.tree.focused = slot
+      easel.tree.ring = dice.of(2) == 0
+    },
+    4 => easel.width = 200 + f32(dice.of(300)),
+    5 => {
+      const slot = some(mut dice, easel, 'view')
+      if (slot != easel.tree.root) easel.read(`{"patch":[{"op":"remove","id":"${easel.tree.id[slot]}"}]}`)
+    },
+    6 => {
+      const [slot, on] = [some(mut dice, easel, 'view'), some(mut dice, easel, 'text')]
+      const was = easel.tree.id[on]
+      if (on != easel.tree.root) easel.read(`{"patch":[{"op":"set","id":"${was}","node":{"type":"text","props":{${WORDS[dice.of(3)]},"id":"${was}"},"children":["${SAYS[dice.of(5)]}"]}}]}`)
+    },
+    _ => easel.read(`{"patch":[{"op":"insert","parent":"${easel.tree.id[some(mut dice, easel, 'view')]}","node":${made(mut dice, id)}}]}`),
+  }
+}
+
+test 'after any changes it looks as if painted from nothing' {
+  for (const seed of 0..60) {
+    let dice = new Dice()
+    dice.state = u32(seed)
+    let easel = new Easel()
+    if (seed % 3 == 1) easel.type.rescale(1.5)
+    easel.read('{"type":"view","props":{"background":"#ffffff","fill":true,"scroll":true,"id":"1"},"children":[]}')
+    for (const id of 2..30) easel.read(`{"patch":[{"op":"insert","parent":"${easel.tree.id[some(mut dice, easel, 'view')]}","node":${made(mut dice, id)}}]}`)
+    easel.frame()
+    for (const step of 30..70) {
+      change(mut dice, mut easel, step)
+      if (dice.of(3) == 0) change(mut dice, mut easel, step + 40)
+      easel.frame()
+      assert easel.isRight()
+    }
+  }
+}

@@ -1,0 +1,27 @@
+// A wall of cards, as a driver would send it: rows of cards in a view that scrolls, five elements a card.
+
+const CARD = '{"type":"view","props":{"width":44,"shrink":false,"padding":4,"gap":2,"cornerRadius":6,"borderWidth":1,"hoverBackground":"#27272a","onPress":true,"id":"'
+const ROW = '{"type":"view","props":{"direction":"row","justify":"between","id":"'
+const DOT = '{"type":"view","props":{"width":6,"height":6,"cornerRadius":3,"background":"#22c55e","id":"'
+
+function text(size: usize, line: usize, id: usize, says: string): string {
+  return `{"type":"text","props":{"size":${size},"lineHeight":${line},"id":"${id}","color":"#a1a1aa"},"children":["${says}"]}`
+}
+
+// The first card is 10, its number 12 and its name 14, and the next one 5 more. The view that scrolls is 3.
+export function wall(rows: usize, across: usize, from: usize = 0): string {
+  let out = `{"type":"view","props":{"fill":true,"padding":8,"gap":8,"background":"#09090b","id":"1"},"children":[${text(14, 20, 2, 'a wall')},{"type":"view","props":{"flex":1,"gap":2,"scroll":true,"id":"3"},"children":[`
+  for (const row of 0..rows) {
+    if (row > 0) out += ','
+    out += `{"type":"view","props":{"direction":"row","gap":2,"id":"${1000000 + row}"},"children":[`
+    for (const at of 0..across) {
+      const card = row * across + at
+      const id = 10 + card * 5
+      if (at > 0) out += ','
+      out += `${CARD}${id}","borderColor":"#27272a","background":"#18181b"},"children":[${ROW}${id + 1}"},"children":[`
+      out += `${text(9, 12, id + 2, `#${card}`)},${DOT}${id + 3}"},"children":[]}]},${text(11, 15, id + 4, `${(card * 919 + from) % 1000}`)}]}`
+    }
+    out += ']}'
+  }
+  return `${out}]}]}`
+}

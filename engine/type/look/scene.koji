@@ -1,0 +1,60 @@
+// The same words for this engine and for mirin's host, to lay one picture over the other: `ours.koji` and
+// `mirins.koji` show them.
+
+import { TextAlign, Weight } from 'std/tags'
+
+export const GROUND = '#09090b'
+export const INK = '#f4f4f5'
+export const SOFT = '#a1a1aa'
+
+export type Said = {
+  text: string,
+  x: f32,
+  y: f32,
+  width: f32 = 560,
+  size: f32 = 13,
+  weight: Weight = 'normal',
+  lineHeight: f32 | null = null,
+  mono: bool = false,
+  display: bool = false,
+  tabular: bool = false,
+  italic: bool = false,
+  truncate: bool = false,
+  align: TextAlign = 'left',
+  soft: bool = false,
+}
+
+const FOX = 'The quick brown fox jumps over the lazy dog, 0123456789 (AV To Ty) "fi ffl"'
+const LONG = 'A line that is too long for its box goes on in the next one, at the last space that fits: well-known-words break after a hyphen, and Donaudampfschifffahrtsgesellschaftskapitänsmütze has nowhere to.'
+
+export function scene(): Said[] {
+  let all: Said[] = []
+  let y: f32 = 8
+  for (const size of [9, 10, 11, 12, 13, 14, 16, 20, 28]) {
+    all.push({ text: FOX, x: 10, y, size, width: 1100 })
+    y += size * 1.7
+  }
+  const weights: Weight[] = ['thin', 'light', 'medium', 'semibold', 'bold', 'black']
+  for (const weight of weights) {
+    all.push({ text: FOX, x: 10.3, y, weight })
+    y += 21
+  }
+  all.push({ text: '1/2 100x25 a-b A-B (A) (a) 12:30 -> => <= [x] {Y} @Home a@b.c', x: 10, y })
+  all.push({ text: 'Wall #1234 31,415.92 € 1111 7777', x: 580, y, tabular: true })
+  y += 21
+  all.push({ text: 'const x = a != b ? 0 : "mono" // 0O 1lI |> ->', x: 10, y, mono: true })
+  all.push({ text: '12:45 Display 1,024', x: 580, y, size: 26, display: true, weight: 'semibold' })
+  y += 21
+  all.push({ text: 'Größe, naïve, čeština, Ελληνικά, Кириллица, e\u{301}a\u{308}', x: 10, y, italic: true })
+  y += 21
+  all.push({ text: '日本語のテキスト、中文。한국어 → ✓ ★ and Latin', x: 10, y })
+  all.push({ text: 'Tab\tstops\tare\there', x: 580, y })
+  y += 24
+  all.push({ text: LONG, x: 10, y, width: 260, lineHeight: 18 })
+  all.push({ text: LONG, x: 290, y, width: 260, align: 'center', soft: true })
+  all.push({ text: LONG, x: 580, y, width: 260, align: 'right', size: 12 })
+  all.push({ text: LONG, x: 860, y, width: 200, truncate: true })
+  all.push({ text: 'Fits exactly', x: 860, y: y + 24, width: 72, truncate: true })
+  all.push({ text: 'Two\nlines, and\n\nfour', x: 860, y: y + 48, width: 200, align: 'center' })
+  return all
+}

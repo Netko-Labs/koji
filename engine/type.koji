@@ -3,13 +3,13 @@
 
 import { GLYPH, Shape } from './rim'
 import { TextAlign } from 'std/tags'
-import { letterAt } from './type/breaks'
+import { isTrimmed, letterAt } from './type/breaks'
 import { caretOf, nearestOf } from './type/caret'
 import { Fonts, LETTERS } from './type/font'
-import { BLANK, Inks } from './type/ink'
+import { BLANK, Inks, whole } from './type/ink'
 import { Run, Runs, tagOf } from './type/runs'
 import { Cut, Line, clear, setText } from './type/words'
-import { Row, leastOf, rowsOf } from './type/wrap'
+import { Row, aside, byteAt, lastOn, leastOf, rowOf, rowsOf } from './type/wrap'
 
 export type Style = {
   size: f32 = 16,
@@ -88,7 +88,8 @@ export class Type {
   }
 
   // Adds the shapes of its glyphs to `out`. `x` and `y` are the corner of its box in logical pixels, from the
-  // corner of its layer, and `width` is the box's.
+  // corner of its layer, and `width` is the box's. mirin's boxes begin and end on whole device pixels, those of
+  // texts too: round them before.
   draw(run: u32, x: f32, y: f32, width: f32, align: TextAlign, color: u32, mut out: Shape[]) {
     const { style, width: wide, lines } = this.runs.all[run]
     const shown = wide > width && this.sets[style].style.truncate ? this.fit(run, width) : run
@@ -154,11 +155,29 @@ export class Type {
   // The same for a field of several lines, wrapped in `width`: where the caret goes, from the corner of the
   // text to the top of its line, and which byte is nearest to a place. At a soft wrap it is on the later line.
   spot(run: u32, at: usize, width: f32): Spot {
-    panic('not written yet')
+    this.wrap(run, width)
+    const { style, first, count, last } = this.runs.all[run]
+    const text = this.text(run)
+    const pens = this.runs.pens[usize(first):usize(first) + usize(count)]
+    const bytes = this.runs.bytes[usize(first):usize(first) + usize(count)]
+    const row = rowOf(this.rows, bytes, text.length, at)
+    const { from, to, start } = this.rows[row]
+    const past = byteAt(bytes, to, text.length)
+    const x = caretOf(text[:past], pens[from:to], bytes[from:to], to < pens.length ? pens[to] : last, at) - start
+    return { x, y: this.sets[style].line * f32(row) }
   }
 
   nearestIn(run: u32, x: f32, y: f32, width: f32): usize {
-    panic('not written yet')
+    this.wrap(run, width)
+    const { style, first, count, last } = this.runs.all[run]
+    const text = this.text(run)
+    const pens = this.runs.pens[usize(first):usize(first) + usize(count)]
+    const bytes = this.runs.bytes[usize(first):usize(first) + usize(count)]
+    const row = usize(min(max(floor(y / this.sets[style].line), 0), f32(this.rows.length - 1)))
+    const { from, start } = this.rows[row]
+    const past = lastOn(this.rows, row, bytes)
+    const end = past < pens.length ? pens[past] : last
+    return nearestOf(text[:byteAt(bytes, past, text.length)], pens[from:past], bytes[from:past], end, x + start)
   }
 
   // Whether it holds twice what it did after the last sweep. Ask once a frame, and if so `keep` each run that
@@ -240,6 +259,15 @@ export class Type {
 
   // The run to show in place of one that is too long: as much of it as fits, and ….
   private fit(run: u32, width: f32): u32 {
+    const { cutAt, cutTo } = this.runs.all[run]
+    if (cutAt == width) return cutTo
+    const shown = this.shorten(run, width)
+    this.runs.all[run].cutAt = width
+    this.runs.all[run].cutTo = shown
+    return shown
+  }
+
+  private shorten(run: u32, width: f32): u32 {
     const { style, width: wide } = this.runs.all[run]
     const set = usize(style)
     const most = width + SLACK
@@ -265,23 +293,4 @@ export class Type {
   private wide(text: string, set: usize): f32 {
     return this.runs.all[this.runIn(text, set)].width
   }
-}
-
-// What is taken off before the …: spaces, and the signs of ASCII.
-function isTrimmed(byte: u8): bool {
-  return byte <= 47 || 58 <= byte <= 64 || 91 <= byte <= 96 || 123 <= byte <= 126
-}
-
-// How far from the left of its box a line begins.
-function aside(align: TextAlign, width: f32, line: f32): f32 {
-  return match (align) {
-    'left' => 0,
-    'center' => (width - line) / 2,
-    'right' => width - line,
-  }
-}
-
-// The nearest whole number, and of a half the one nearer to 0, as in mirin's host.
-function whole(x: f32): f32 {
-  return x < 0 ? floor(x + 0.5) : ceil(x - 0.5)
 }

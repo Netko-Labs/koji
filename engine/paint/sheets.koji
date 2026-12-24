@@ -1,0 +1,276 @@
+// The layers: what scrolls or is cut off together. Each has its shapes in one piece of the GPU's list, and they are
+// written anew only when something in them changed or came into sight.
+
+import { Fields } from '../field'
+import { Look } from '../look'
+import { Draw } from '../rim'
+import { MOVED, NONE, ORDER, PAINT, SIZED, Tree } from '../tree'
+import { Type } from '../type'
+import { bandOf, barIn, drawBar } from './bars'
+import { Box, grown, reachOf } from './boxes'
+import { Room } from './room'
+import { shade } from './colors'
+import { Layer, NOWHERE, ahead, holds, isEmpty, isOff, meet, part } from './layer'
+import { Pen, Spot, parts } from './pen'
+import { cutOf, write } from './typing'
+
+// Shapes `from` and on of `Pen.out` go to `first` in the GPU's list.
+export type Write = { first: u32, from: u32, count: u32 }
+
+// What letters may stick out of the box of their text, in logical pixels.
+const INK: f32 = 8
+const BARS: u32 = 4
+export class Sheets {
+  pen: Pen
+  layers: Layer[]
+  spare: u32[]
+  // What the GPU has to hear in this frame.
+  writes: Write[]
+  draws: Draw[]
+  room: Room
+  frame: u32 = 0
+  era: u32 = 0
+  reach: f32 = 0
+  looks: usize = 0
+  hovered: u32 = NONE
+
+  // Finds what is new and how to draw it. `width` and `height` are the window's, in device pixels.
+  take(mut tree: Tree, looks: Look[], mut type: Type, fields: Fields, width: f32, height: f32) {
+    if (this.layers.length == 0) this.layers.push({ slot: NONE, area: NOWHERE })
+    if (looks.length != this.looks) {
+      this.reach = reachOf(looks)
+      this.looks = looks.length
+    }
+    if (type.scale != this.pen.scale || type.era != this.era || this.room.isScattered()) this.again()
+    this.pen.scale = type.scale
+    this.era = type.era
+    this.pen.out.clear()
+    this.writes.clear()
+    if (tree.hovered != this.hovered) {
+      shade(mut tree, looks, this.hovered, tree.hovered)
+      shade(mut tree, looks, tree.hovered, this.hovered)
+      this.hovered = tree.hovered
+    }
+    for (const slot of tree.changed) this.changed(slot, tree, looks, mut type)
+    this.frame += 1
+    const window: Box = { left: 0, top: 0, right: width, bottom: height }
+    this.draws.clear()
+    this.show(0, {}, window, 1, mut tree, looks, mut type, fields)
+    if (type.era != this.era) {
+      // The atlas began anew somewhere on the way, so what was drawn before that shows other letters.
+      this.era = type.era
+      this.again()
+      this.pen.out.clear()
+      this.writes.clear()
+      this.draws.clear()
+    this.show(0, {}, window, 1, mut tree, looks, mut type, fields)
+      this.era = type.era
+    }
+    this.drop(mut tree)
+  }
+
+  // Everything is to be written anew, from the start of the list.
+  private again() {
+    this.room.clear()
+    for (mut layer of this.layers) {
+      layer.isStale = true
+      layer.room = 0
+      layer.bars = NONE
+    }
+  }
+
+  // The layer that an element is in.
+  private around(tree: Tree, slot: u32): u32 {
+    let at = tree.parent[slot]
+    while (at != NONE && tree.layer[at] == NONE) at = tree.parent[at]
+    return at == NONE ? 0 : tree.layer[at]
+  }
+
+  // Where an element is, found from the window's corner inwards.
+  private find(tree: Tree, looks: Look[], slot: u32): Spot {
+    const around = tree.parent[slot]
+    if (around == NONE) return this.pen.into(tree, slot, {}, 1)
+    let at = this.find(tree, looks, around)
+    let fade = at.fade * looks[tree.look[around]].opacity
+    if (tree.layer[around] != NONE) {
+      at.left = 0
+      at.top = 0
+      fade = 1
+    }
+    return this.pen.into(tree, slot, at, fade)
+  }
+
+  private changed(slot: u32, tree: Tree, looks: Look[], mut type: Type) {
+    const state = tree.state[slot]
+    if (state & (SIZED | PAINT | ORDER | MOVED) == 0) return
+    const own = tree.layer[slot]
+    if (own != NONE && (state & ORDER != 0 || tree.kind[slot] == 'input')) this.layers[own].isStale = true
+    const around = this.around(tree, slot)
+    if (this.layers[around].isStale) return
+    const isIn = this.pen.when[slot] == this.layers[around].time
+    if (state & MOVED != 0 || state & ORDER != 0 && own == NONE || isIn && parts(tree, looks, slot) != this.pen.apart[slot]) {
+      this.layers[around].isStale = true
+      return
+    }
+    const at = this.find(tree, looks, slot)
+    if (!isIn) {
+      // It was out of sight, and may be in sight if it is larger now.
+      const box = this.pen.boxOf(tree, slot, at)
+      this.layers[around].isStale = tree.spills[slot] || !isEmpty(meet(box, this.layers[around].area))
+      return
+    }
+    this.layers[around].isStale = !this.rewrite(slot, at, this.layers[around].first, tree, looks, mut type)
+  }
+
+  // Puts what one element shows itself where it was. False if it does not fit there.
+  private rewrite(slot: u32, at: Spot, first: u32, tree: Tree, looks: Look[], mut type: Type): bool {
+    const from = this.pen.out.length
+    if (!this.pen.again(slot, at, tree, looks, mut type)) return false
+    this.send(first + this.pen.shape[slot], from)
+    if (tree.kind[slot] == 'text') return true
+    const front = this.pen.out.length
+    this.pen.front(slot, at, tree, looks)
+    if (this.pen.out.length - front != usize(this.pen.overs[slot])) return false
+    this.send(first + this.pen.over[slot], front)
+    return true
+  }
+
+  private send(first: u32, from: usize) {
+    const count = this.pen.out.length - from
+    if (count > 0) this.writes.push({ first, from: u32(from), count: u32(count) })
+  }
+
+  // Draws the layer at `at`, whose corner is at (`left`, `top`) in the window and of which `cut` is seen.
+  private show(at: u32, spot: Spot, cut: Box, fade: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+    this.layers[at].frame = this.frame
+    const slot = this.layers[at].slot
+    const isInput = slot != NONE && tree.kind[slot] == 'input'
+    const scale = this.pen.scale
+    const isView = slot != NONE && !isInput
+    const dx = spot.left - (isView ? round(tree.scrollX[slot] * scale) : 0)
+    const dy = spot.top - (isView ? round(tree.scrollY[slot] * scale) : 0)
+    const sight: Box = { left: cut.left - dx, top: cut.top - dy, right: cut.right - dx, bottom: cut.bottom - dy }
+    const { isStale, area, x, y } = this.layers[at]
+    const isMoved = isOff(x, spot.x) || isOff(y, spot.y)
+    if (isStale || isMoved || !isInput && !holds(area, sight)) {
+      const seen = isStale || isMoved ? sight : ahead(area, sight)
+      this.layers[at].x = spot.x
+      this.layers[at].y = spot.y
+      this.fill(at, spot, seen, tree, looks, mut type, fields)
+    }
+    let drawn: u32 = 0
+    for (const i of 0..this.layers[at].splits.length) {
+      const split = this.layers[at].splits[i]
+      this.draw(at, drawn, split.at, dx, dy, cut, fade)
+      drawn = split.at
+      const box = this.pen.boxOf(tree, split.slot, split.spot)
+      const inner = meet(cut, this.seen(split.slot, box, dx, dy, tree, looks, fields))
+      if (isEmpty(inner)) continue
+      const { x, y, left, top } = split.spot
+      const child = this.layerOf(split.slot, mut tree)
+      this.show(child, { x, y, left: left + dx, top: top + dy }, inner, fade * split.spot.fade, mut tree, looks, mut type, fields)
+      this.bars(child, split.slot, box, dx, dy, cut, fade * split.spot.fade, tree, looks)
+    }
+    this.draw(at, drawn, this.layers[at].count, dx, dy, cut, fade)
+  }
+
+  // What shows of the layer that is in an element.
+  private seen(slot: u32, box: Box, dx: f32, dy: f32, tree: Tree, looks: Look[], fields: Fields): Box {
+    const { left, top, right, bottom } = box
+    const [x, y] = [left + dx, top + dy]
+    if (tree.kind[slot] == 'input') {
+      const inner = cutOf(fields.all[tree.says[slot]], this.pen.scale)
+      return { left: x + inner.left, top: y + inner.top, right: x + inner.right, bottom: y + inner.bottom }
+    }
+    const look = looks[tree.look[slot]]
+    if (look.borderColor == 0) return { left: x, top: y, right: right + dx, bottom: bottom + dy }
+    const { scale } = this.pen
+    const { left: near, top: up, right: far, bottom: down } = look.border
+    return {
+      left: floor(x + near * scale),
+      top: floor(y + up * scale),
+      right: ceil(right + dx - far * scale),
+      bottom: ceil(bottom + dy - down * scale),
+    }
+  }
+
+  private draw(at: u32, from: u32, to: u32, dx: f32, dy: f32, cut: Box, opacity: f32) {
+    if (from == to) return
+    this.draws.push(part(this.layers[at].first + from, to - from, dx, dy, cut, opacity))
+  }
+
+  private layerOf(slot: u32, mut tree: Tree): u32 {
+    const had = tree.layer[slot]
+    if (had != NONE) return had
+    const at = this.spare.pop() ?? u32(this.layers.length)
+    const layer: Layer = { slot, area: NOWHERE }
+    if (usize(at) < this.layers.length) this.layers[at] = layer else this.layers.push(layer)
+    tree.layer[slot] = at
+    return at
+  }
+
+  // Writes the shapes of a layer that can be seen in `seen`.
+  private fill(at: u32, spot: Spot, seen: Box, tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+    const slot = this.layers[at].slot
+    const from = this.pen.out.length
+    this.pen.begin(grown(seen, (this.reach + INK) * this.pen.scale), tree)
+    if (slot == NONE) {
+      if (tree.root != NONE) this.pen.write(tree.root, this.pen.into(tree, tree.root, {}, 1), tree, looks, mut type)
+    } else if (tree.kind[slot] == 'input') {
+      write(fields.all[tree.says[slot]], looks[tree.look[slot]], mut type, mut this.pen.out)
+    } else {
+      this.pen.inside(slot, { x: spot.x, y: spot.y }, 1, tree, looks, mut type)
+    }
+    const count = u32(this.pen.out.length - from)
+    const { room, first } = this.layers[at]
+    if (count > room) {
+      const more = count + count / 4 + 16
+      this.room.give(first, room)
+      this.layers[at].room = more
+      this.layers[at].first = this.room.take(more)
+    }
+    this.layers[at].count = count
+    this.layers[at].time = this.pen.time
+    this.layers[at].area = seen
+    this.layers[at].isStale = false
+    this.layers[at].splits = this.pen.splits.clone()
+    this.send(this.layers[at].first, from)
+  }
+
+  // Scroll bars, over what they scroll. Those that can come take part from the start, so that nothing else has to be
+  // drawn when they do.
+  private bars(at: u32, slot: u32, box: Box, dx: f32, dy: f32, cut: Box, fade: f32, tree: Tree, looks: Look[]) {
+    if (tree.kind[slot] != 'view') return
+    const look = looks[tree.look[slot]]
+    if (!look.scroll && !look.scrollX) return
+    if (this.layers[at].bars == NONE) this.layers[at].bars = this.room.take(BARS)
+    const { scale } = this.pen
+    const [x, y] = [box.left + dx, box.top + dy]
+    const place: Box = { left: x, top: y, right: box.right + dx, bottom: box.bottom + dy }
+    for (const [i, across] of [false, true].entries()) {
+      const bar = barIn(tree, look, slot, across)
+      if (bar == null) continue
+      const first = this.layers[at].bars + u32(i) * 2
+      const isShown = tree.bars[slot] > 0
+      if (isShown) {
+        const from = this.pen.out.length
+        drawBar(tree, slot, bar, across, scale, mut this.pen.out)
+        this.send(first, from)
+      }
+      this.draws.push(part(first, isShown ? 2 : 0, x, y, meet(cut, bandOf(place, across, scale)), fade))
+    }
+  }
+
+  // Layers that were in no part of the frame.
+  private drop(mut tree: Tree) {
+    for (const at of 1..this.layers.length) {
+      const { slot, frame, first, room, bars } = this.layers[at]
+      if (slot == NONE || frame == this.frame) continue
+      if (tree.layer[slot] == u32(at)) tree.layer[slot] = NONE
+      this.room.give(first, room)
+      if (bars != NONE) this.room.give(bars, BARS)
+      this.layers[at] = { slot: NONE, area: NOWHERE }
+      this.spare.push(u32(at))
+    }
+  }
+}

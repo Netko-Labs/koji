@@ -30,6 +30,11 @@ test 'what is too long ends in …' {
   const { width, height } = type.room(run, 100)
   assert 60 < width <= 101 && height == 20
   assert type.room(run, 2).width == 0
+  assert type.room(run, 100) == { width, height }
+  type.keep(run)
+  type.sweep()
+  for (const i of 0..9) type.run(`another ${i}`, {})
+  assert type.room(run, 100) == { width, height }
 }
 
 test 'glyphs are drawn where they belong' {
@@ -63,4 +68,71 @@ test 'a sweep takes what nobody kept, and moves the rest' {
   }
   const again = type.run('entry 1', {})
   assert type.text(again) == 'entry 1'
+}
+
+test 'another scale draws everything anew, and may come before the first word' {
+  let type = new Type()
+  type.rescale(1.5)
+  const run = type.run('no', { size: 20, lineHeight: 30 })
+  let shapes: Shape[] = []
+  type.draw(run, 10, 0, 200, 'left', 0xff000000, mut shapes)
+  const era = type.era
+  type.rescale(3)
+  assert type.era != era
+  type.draw(run, 10, 0, 200, 'left', 0xff000000, mut shapes)
+  assert shapes.length == 4 && 1.8 < shapes[2].h / shapes[0].h < 2.2
+}
+
+test 'a caret in several lines' {
+  let type = new Type()
+  const text = 'one two\n\nthree '
+  const run = type.run(text, { size: 10, lineHeight: 20 })
+  const narrow = type.run('three  ', { size: 10, lineHeight: 20 })
+  const width = type.room(narrow, f32.MAX).width
+  // one | two | | three |
+  assert type.room(run, width).height == 80
+  assert type.spot(run, 0, width) == { x: 0, y: 0 } && type.spot(run, 4, width) == { x: 0, y: 20 }
+  const [a, b, c, d] = [type.spot(run, 3, width), type.spot(run, 7, width), type.spot(run, 8, width), type.spot(run, 9, width)]
+  assert a.y == 0 && a.x > 10 && b.y == 20 && b.x > 10 && c == { x: 0, y: 40 } && d == { x: 0, y: 60 }
+  const end = type.spot(run, text.length, width)
+  assert end.y == 60 && end.x > type.spot(run, text.length - 1, width).x
+  assert type.nearestIn(run, 999, 5, width) == 3 && type.nearestIn(run, 999, 25, width) == 7
+  assert type.nearestIn(run, 999, 45, width) == 8 && type.nearestIn(run, 999, 999, width) == text.length
+  assert type.nearestIn(run, -5, -5, width) == 0 && type.nearestIn(run, 0, 70, width) == 9
+}
+
+test 'a line feed at the end begins a line' {
+  let type = new Type()
+  const run = type.run('word word word\n', { size: 10, lineHeight: 20 })
+  assert type.room(run, 200).height == 40 && type.room(run, 40).height > 60
+  const { x, y } = type.spot(run, 15, 200)
+  assert x == 0 && y == 20
+  const feed = type.run('\n', { size: 10, lineHeight: 20 })
+  assert type.room(feed, 0).height == 40
+}
+
+test 'an atlas that is full begins anew, and says so' {
+  let type = new Type()
+  let shapes: Shape[] = []
+  for (const size of 300..312) {
+    const run = type.run('abcdefghijkl', { size: f32(size) })
+    type.draw(run, 0, 0, 9000, 'left', 0xff000000, mut shapes)
+  }
+  assert type.era > 0
+  for (const shape of shapes) assert f32(shape.u) + shape.w <= 2048 && f32(shape.v) + shape.h <= 2048
+  const small = type.run('m', { size: 20 })
+  shapes.clear()
+  type.draw(small, 0, 0, 100, 'left', 0xff000000, mut shapes)
+  const era = type.era
+  type.draw(small, 0, 0, 100, 'left', 0xff000000, mut shapes)
+  assert type.era == era && shapes[0] == shapes[1]
+}
+
+test 'a letter larger than the atlas does no harm' {
+  let type = new Type()
+  let shapes: Shape[] = []
+  const run = type.run('W—', { size: 4000 })
+  type.draw(run, 0, 0, 9000, 'left', 0xff000000, mut shapes)
+  assert shapes.isEmpty()
+  assert type.room(run, f32.MAX).width > 2048
 }

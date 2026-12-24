@@ -1,0 +1,41 @@
+// What is in an input: the text, or what stands there without one, what is selected, and the caret.
+
+import { Field, Mark } from '../field'
+import { Look } from '../look'
+import { BOX, Shape } from '../rim'
+import { Tree } from '../tree'
+import { Type } from '../type'
+import { Box } from './boxes'
+
+const SELECTION: u32 = 0x4de48435
+
+// Device pixels from the corner of the element. What is seen of it is cut to this.
+export function cutOf(field: Field, scale: f32): Box {
+  const { x, y, w, h } = field.box
+  return { left: floor(x * scale), top: floor(y * scale), right: ceil((x + w) * scale), bottom: ceil((y + h) * scale) }
+}
+
+// The text is a box in mirin's host, and its corner a whole pixel.
+function snapped(x: f32, scale: f32): f32 {
+  return round(x * scale) / scale
+}
+
+function bar(field: Field, mark: Mark, color: u32, scale: f32): Shape {
+  const [x, y] = [snapped(field.x, scale) + mark.x, snapped(field.y, scale) + mark.y]
+  const [left, top] = [round(x * scale), round(y * scale)]
+  return { x: left, y: top, w: round((x + mark.w) * scale) - left, h: round((y + mark.h) * scale) - top, fill: color, kind: BOX }
+}
+
+export function write(field: Field, look: Look, mut type: Type, mut out: Shape[]) {
+  const { scale } = type
+  for (const mark of field.marks) out.push(bar(field, mark, look.selectionColor == 0 ? SELECTION : look.selectionColor, scale))
+  const width = field.multiline ? field.box.w : f32.MAX
+  const y = snapped(field.y, scale)
+  if (field.text != '') {
+    type.draw(field.run, snapped(field.x, scale), y, width, 'left', look.color, mut out)
+  } else {
+    const color = look.placeholderColor == 0 ? look.color : look.placeholderColor
+    type.draw(field.placeholder, snapped(field.hintX, scale), y, width, 'left', color, mut out)
+  }
+  if (field.lit) out.push({ ...bar(field, field.bar, look.color, scale), w: max(round(field.bar.w * scale), 1) })
+}

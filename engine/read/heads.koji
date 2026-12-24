@@ -88,14 +88,21 @@ export class Heads {
   }
 
   private add(line: string, at: usize, it: Outline, name: string, mut looks: Look[]): u32 {
-    const look = readLook(it.kind, line, it.props)
-    if (look == null) return NONE
-    if (it.kind == 'view' && it.leaf) this.complain(`<${line[at + START.length:it.props - PROPS.length - 1]}>`)
+    const read = readLook(it.kind, line, it.props)
+    if (read == null) return NONE
+    let look = read.clone()
+    const element = line[at + START.length:it.props - PROPS.length - 1]
+    if (kindOf(element) == null) this.complain(`<${element}>`)
+    if (element == 'svg') {
+      look.width = look.width ?? look.size
+      look.height = look.height ?? look.size
+      look.shrink = false
+    }
     const from = this.text.length
     this.text.append(line.bytes()[at:it.id])
     const id = this.text.length
     if (it.idEnd > it.id) this.text.append(line.bytes()[it.idEnd:it.end])
-    return this.keep({ kind: it.kind, leaf: it.leaf, from, id, end: this.text.length }, look.clone(), name, mut looks)
+    return this.keep({ kind: it.kind, leaf: it.leaf, from, id, end: this.text.length }, move look, name, mut looks)
   }
 
   private complain(what: string) {
@@ -135,8 +142,12 @@ export function outline(line: string, at: usize): Outline | null {
   }
   it.end = next + 1
   if (!it.leaf) {
-    if (!stands(bytes, next, INSIDE.bytes())) return null
-    it.end = next + INSIDE.length
+    if (stands(bytes, next, INSIDE.bytes())) {
+      it.end = next + INSIDE.length
+    } else {
+      if (it.kind != 'view' || byte(bytes, it.end) != CLOSES) return null
+      it.leaf = true
+    }
   }
   if (it.id == 0) {
     it.id = it.end
@@ -166,7 +177,7 @@ test 'a head is known by its bytes, wherever its id is' {
 test 'what is no element is refused' {
   let heads = new Heads()
   let looks: Look[] = []
-  for (const bad of ['', '{', '{"type":"view"}', '{"type":"view","props":{"id":"1"', '{"type":"view","props":{"id":"1"}}', '{"type":"input","props":{"id":"1"}}']) {
+  for (const bad of ['', '{', '{"type":"view"}', '{"type":"view","props":{"id":"1"', '{"type":"text","props":{"id":"1"}}', '{"type":"input","props":{"id":"1"}}']) {
     assert heads.find(bad, 0, mut looks) == null
   }
 }

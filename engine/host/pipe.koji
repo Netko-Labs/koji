@@ -1,6 +1,7 @@
 // Lines from a driver, one at a time and where they were read: a tree can be megabytes.
 
 extern function read(file: i32, mut into: u8[], size: usize): isize
+// The address of the first such byte, or 0.
 extern function memchr(bytes: u8[], byte: i32, count: usize): usize
 extern function fcntl(file: i32, what: i32, how: i32): i32
 
@@ -42,12 +43,14 @@ export class Pipe {
 
   // Where the next whole line ends, or null. `line` is that line until `next` is asked again.
   next(): usize | null {
-    const length = this.held.length
-    while (this.seen < length) {
-      if (this.held[this.seen] == NEWLINE) return this.seen
-      this.seen += 1
+    const rest = this.held[this.seen:]
+    const found = rest.length == 0 ? 0 : memchr(rest, i32(NEWLINE), rest.length)
+    if (found == 0) {
+      this.seen = this.held.length
+      return null
     }
-    return null
+    this.seen += found - memchr(rest, i32(rest[0]), 1)
+    return this.seen
   }
 
   line(end: usize): view u8[] {
@@ -64,4 +67,18 @@ export class Pipe {
   waits(): bool {
     return this.from < this.held.length
   }
+}
+
+test 'lines come whole, whatever they were cut into' {
+  let pipe = new Pipe()
+  pipe.held.append('ab\n\ncd'.bytes())
+  assert pipe.next() == 2 && pipe.line(2) == 'ab'.bytes()
+  pipe.pass(2)
+  assert pipe.next() == 3 && pipe.line(3).length == 0
+  pipe.pass(3)
+  assert pipe.next() == null && pipe.next() == null && pipe.waits()
+  pipe.held.append('e\n'.bytes())
+  assert pipe.next() == 7 && pipe.line(7) == 'cde'.bytes()
+  pipe.pass(7)
+  assert pipe.next() == null && !pipe.waits()
 }

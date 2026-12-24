@@ -5,7 +5,7 @@ import { escape } from 'std/json'
 
 export type What =
   'press' | 'change' | 'submit' | 'key' | 'hover' | 'pointer' | 'contextmenu' | 'keydown' | 'windowkey' | 'wheel'
-  | 'scroll' | 'resize' | 'typing' | 'active' | 'scale' | 'frame' | 'resync'
+  | 'scroll' | 'resize' | 'typing' | 'focus' | 'active' | 'scale' | 'frame' | 'resync'
 
 export type Told = {
   what: What,
@@ -24,6 +24,8 @@ export type Told = {
   h: f32 = 0,
   mods: u32 = 0,
   on: bool = false,
+  // Whether the keyboard brought the focus there.
+  visible: bool = false,
   // Hashes of the text a change was made on, and of what it made.
   over: u32 | null = null,
   hash: u32 = 0,
@@ -42,6 +44,7 @@ export function tell(told: Told, mut out: string) {
       quoted('value', told.text, mut out)
       if (const over = told.over) out += `,"baseHash":${over}`
       out += `,"textHash":${told.hash}`
+      bounds(told, mut out)
     },
     'submit' | 'key' | 'resync' => quoted('value', told.text, mut out),
     'hover' => {
@@ -71,6 +74,10 @@ export function tell(told: Told, mut out: string) {
       out += `,"width":${told.w},"height":${told.h}`
     },
     'resize' => bounds(told, mut out),
+    'focus' => {
+      out += `,"focused":${told.on},"visible":${told.visible}`
+      bounds(told, mut out)
+    },
     'typing' => out += `,"typing":${told.on}`,
     'active' => out += `,"active":${told.on}`,
     'scale' => out += `,"scale":${told.x}`,
@@ -95,11 +102,11 @@ function bounds(told: Told, mut out: string) {
 
 test 'lines' {
   let out = ''
-  tell({ what: 'change', node: 7, text: 'a"b', over: 5, hash: 9 }, mut out)
+  tell({ what: 'change', node: 7, text: 'a"b', over: 5, hash: 9, w: 3 }, mut out)
   tell({ what: 'typing', on: true }, mut out)
   tell({ what: 'windowkey', node: 3, text: 'a', typed: 'A', mods: SHIFT | REPEAT }, mut out)
   const lines = out.lines()
-  assert lines[0] == '{"type":"change","nodeId":"7","value":"a\\u0022b","baseHash":5,"textHash":9}'
+  assert lines[0] == '{"type":"change","nodeId":"7","value":"a\\u0022b","baseHash":5,"textHash":9,"bounds":{"x":0,"y":0,"width":3,"height":0}}'
   assert lines[1] == '{"type":"typing","nodeId":"root","typing":true}'
   assert lines[2] == '{"type":"windowkey","nodeId":"3","key":"a","text":"A","shift":true,"ctrl":false,"alt":false,"meta":false,"repeat":true}'
 }

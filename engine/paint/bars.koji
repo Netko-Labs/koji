@@ -1,0 +1,60 @@
+// Scroll bars, over what scrolls: how long they are, where they lie and what they look like.
+
+import { Look } from '../look'
+import { BOX, Shape } from '../rim'
+import { Tree } from '../tree'
+import { Box } from './boxes'
+import { faded } from './colors'
+
+// What takes the pointer along a side, how far a bar is from the ends, and the least it is long. Logical pixels.
+export const BAND: f32 = 14
+export const INSET: f32 = 3
+const SHORTEST: f32 = 28
+// How thick it is, and with the pointer at it.
+const THICK: f32 = 6
+const HELD: f32 = 8
+
+const COLOR: u32 = 0x90808080
+const COLOR_HELD: u32 = 0xc0808080
+const TRACK: u32 = 0x22808080
+
+// One bar, along its side: how much is seen, how much is not, how far it is scrolled, and where the bar lies.
+export type Bar = { view: f32, more: f32, start: f32, length: f32, track: f32 }
+
+export function barIn(tree: Tree, look: Look, slot: u32, across: bool): Bar | null {
+  const { w, h, insideW, insideH, scrollX, scrollY } = tree
+  const moreX = look.scrollX ? insideW[slot] - w[slot] : 0
+  const moreY = look.scroll ? insideH[slot] - h[slot] : 0
+  const view = across ? w[slot] : h[slot]
+  const more = across ? moreX : moreY
+  const at = across ? scrollX[slot] : scrollY[slot]
+  const track = view - INSET * 2 - (moreX > 0.5 && moreY > 0.5 ? BAND : 0)
+  if (more <= 0.5 || track <= 0) return null
+  const length = min(max(track * view / (view + more), min(SHORTEST, track)), track)
+  return Bar({ view, more, start: INSET + min(max(at / more, 0), 1) * (track - length), length, track })
+}
+
+// Two shapes, from the corner of the view: what the bar runs in, which shows only with the pointer there, and the bar.
+export function drawBar(tree: Tree, slot: u32, bar: Bar, across: bool, scale: f32, mut out: Shape[]) {
+  const held = tree.barHeld[slot]
+  const thick = held ? HELD : THICK
+  const side = (across ? tree.h[slot] : tree.w[slot]) - INSET - thick
+  const seen = tree.bars[slot]
+  out.push(long(side, INSET, bar.track, thick, across, faded(held ? TRACK : 0, seen), scale))
+  out.push(long(side, bar.start, bar.length, thick, across, faded(held ? COLOR_HELD : COLOR, seen), scale))
+}
+
+function long(side: f32, start: f32, length: f32, thick: f32, across: bool, fill: u32, scale: f32): Shape {
+  const [near, far] = [round(side * scale), round((side + thick) * scale)]
+  const [from, to] = [round(start * scale), round((start + length) * scale)]
+  const radius = thick / 2 * scale
+  if (across) return { x: from, y: near, w: to - from, h: far - near, fill, radius, kind: BOX }
+  return { x: near, y: from, w: far - near, h: to - from, fill, radius, kind: BOX }
+}
+
+// Where a bar can be, so that nothing else has to be drawn again when it comes or goes.
+export function bandOf(box: Box, across: bool, scale: f32): Box {
+  const { left, top, right, bottom } = box
+  const wide = ceil((INSET + HELD) * scale)
+  return across ? { left, top: bottom - wide, right, bottom } : { left: right - wide, top, right, bottom }
+}

@@ -1,0 +1,211 @@
+// How much room an element wants: by what is in it, and by what its props say. Sizes are of its whole box, with
+// the padding and the border, and without the margin.
+
+import { Fields } from '../field'
+import { Look } from '../look'
+import { NONE, Tree, UNKNOWN } from '../tree'
+import { Type } from '../type'
+import { stretches } from './aligns'
+import { flexed } from './lengths'
+
+export function insetX(look: Look): f32 {
+  return look.inset.left + look.inset.right
+}
+
+export function insetY(look: Look): f32 {
+  return look.inset.top + look.inset.bottom
+}
+
+export function marginX(look: Look): f32 {
+  return look.margin.left + look.margin.right
+}
+
+export function marginY(look: Look): f32 {
+  return look.margin.top + look.margin.bottom
+}
+
+export function within(size: f32, least: f32 | null, most: f32 | null, inset: f32): f32 {
+  return max(max(min(size, most ?? size), least ?? 0), inset)
+}
+
+export function withinX(size: f32, look: Look): f32 {
+  return within(size, look.minWidth, look.maxWidth, insetX(look))
+}
+
+export function withinY(size: f32, look: Look): f32 {
+  return within(size, look.minHeight, look.maxHeight, insetY(look))
+}
+
+// The width its props ask for, in a parent with `room` in it. Null for `room` is a parent that does not know yet.
+export function saidWidth(look: Look, truncated: bool, room: f32 | null): f32 | null {
+  if (room != null) {
+    if (look.fill || truncated) return room
+    if (const part = look.widthPercent) return room * part
+  }
+  if (look.width != null && look.widthPercent == null && !look.fill) return look.width
+  const [height, ratio] = [look.height, look.aspectRatio]
+  return height != null && ratio != null ? height * ratio : null
+}
+
+// The height its props ask for, once it is `width` wide.
+export function saidHeight(look: Look, width: f32, room: f32 | null): f32 | null {
+  if (room != null) {
+    if (look.fill) return room
+    if (const part = look.heightPercent) return room * part
+  }
+  if (look.height != null && look.heightPercent == null && !look.fill) return look.height
+  if (const ratio = look.aspectRatio) return width / ratio
+  return null
+}
+
+export function truncated(slot: u32, look: Look, tree: Tree): bool {
+  return look.truncate && tree.kind[slot] == 'text'
+}
+
+// The run an input shows, or the one it would.
+function shown(slot: u32, tree: Tree, fields: Fields): u32 {
+  const field = fields.all[tree.says[slot]]
+  return field.text == '' ? field.placeholder : field.run
+}
+
+// How wide what is in it makes it: all in one line, or with `least` broken wherever it can be.
+export function contentWidth(slot: u32, least: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const known = least ? tree.least[slot] : tree.most[slot]
+  if (known != UNKNOWN) return known
+  const look = looks[tree.look[slot]]
+  let width: f32 = 0
+  if (tree.kind[slot] == 'view') {
+    const row = look.direction == 'row'
+    const sums = row && !(least && look.wrap)
+    let count: f32 = 0
+    let child = tree.first[slot]
+    while (child != NONE) {
+      const inner = looks[tree.look[child]]
+      if (!inner.absolute) {
+        const said = saidWidth(inner, false, null)
+        const wide = withinX(said ?? contentWidth(child, least, mut tree, looks, mut type, fields), inner) + marginX(inner)
+        width = sums ? width + wide : max(width, wide)
+        count += 1
+      }
+      child = tree.after[child]
+    }
+    if (sums && count > 1) width += look.gapX * (count - 1)
+  } else {
+    const text = tree.kind[slot] == 'text'
+    const run = text ? tree.says[slot] : shown(slot, tree, fields)
+    const breaks = least && (text ? !look.truncate : look.multiline)
+    width = type.room(run, f32.MAX).width
+    if (breaks) width = min(width, type.least(run))
+  }
+  width += insetX(look)
+  if (least) tree.least[slot] = width else tree.most[slot] = width
+  return width
+}
+
+// How high what is in it makes it, once it is `width` wide.
+export function contentHeight(slot: u32, width: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  if (tree.tallAt[slot] == width) return tree.tall[slot]
+  const look = looks[tree.look[slot]]
+  const inside = max(width - insetX(look), 0)
+  let height: f32 = 0
+  match (tree.kind[slot]) {
+    'text' => height = type.room(tree.says[slot], inside).height,
+    'input' => height = type.room(shown(slot, tree, fields), look.multiline ? inside : f32.MAX).height,
+    'view' => height = look.direction == 'row'
+      ? rowHeight(slot, inside, mut tree, looks, mut type, fields)
+      : columnHeight(slot, inside, mut tree, looks, mut type, fields),
+  }
+  height += insetY(look)
+  tree.tall[slot] = height
+  tree.tallAt[slot] = width
+  return height
+}
+
+// Leaves the heights of what is in it in `tree.aim`, as `rowHeight` leaves widths. If they can be others once that of
+// `slot` is known, the first one is UNKNOWN.
+function columnHeight(slot: u32, inside: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  let [height, count, depends] = [f32(0), f32(0), look.wrap]
+  let child = tree.first[slot]
+  while (child != NONE) {
+    const inner = looks[tree.look[child]]
+    if (!inner.absolute) {
+      const width = widthIn(child, look, inside, inside, mut tree, looks, mut type, fields)
+      const own = heightAt(child, width, null, mut tree, looks, mut type, fields)
+      tree.aim[child] = own
+      height += own + marginY(inner)
+      count += 1
+      if (inner.flex > 0 || inner.fill || inner.heightPercent != null) depends = true
+    }
+    child = tree.after[child]
+  }
+  if (depends && tree.first[slot] != NONE) tree.aim[tree.first[slot]] = UNKNOWN
+  return count > 1 ? height + look.gapY * (count - 1) : height
+}
+
+// Leaves the widths of what is in it in `tree.aim`, for whoever places them next.
+function rowHeight(slot: u32, inside: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  let height: f32 = 0
+  let child = tree.first[slot]
+  while (child != NONE) {
+    const end = flexed(slot, child, inside, inside, true, mut tree, looks, mut type, fields)
+    if (height > 0) height += look.gapY
+    height += lineHeight(slot, child, end, null, mut tree, looks, mut type, fields)
+    child = end
+  }
+  return height
+}
+
+// How high the line of a row is that goes from `start` to before `end`, with `room` for all lines if that is known.
+export function lineHeight(slot: u32, start: u32, end: u32, room: f32 | null, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  let [height, over, under] = [f32(0), f32(0), f32(0)]
+  let child = start
+  while (child != end) {
+    const inner = looks[tree.look[child]]
+    if (!inner.absolute) {
+      const own = heightAt(child, tree.aim[child], room, mut tree, looks, mut type, fields)
+      height = max(height, own + marginY(inner))
+      if ((inner.alignSelf ?? look.align) == 'baseline') {
+        const line = inner.margin.top + baseline(child, own, tree, looks, type)
+        over = max(over, line)
+        under = max(under, own + marginY(inner) - line)
+      }
+    }
+    child = tree.after[child]
+  }
+  return max(height, over + under)
+}
+
+// How far under its top the first line in it is, if everything in it begins at the start. Without words it is all
+// of its height.
+export function baseline(slot: u32, height: f32, tree: Tree, looks: Look[], type: Type): f32 {
+  const look = looks[tree.look[slot]]
+  if (tree.kind[slot] == 'text') return look.inset.top + type.baseline(tree.says[slot])
+  let child = tree.kind[slot] == 'view' ? tree.first[slot] : NONE
+  while (child != NONE && looks[tree.look[child]].absolute) child = tree.after[child]
+  if (child == NONE) return height
+  const inner = looks[tree.look[child]]
+  return look.inset.top + inner.margin.top + baseline(child, max(tree.tall[child], insetY(inner)), tree, looks, type)
+}
+
+// The width of something in a column that has `inside` for it, and in it a line that is `across` wide.
+export function widthIn(slot: u32, around: Look, inside: f32, across: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  if (const said = saidWidth(look, truncated(slot, look, tree), inside)) return withinX(said, look)
+  if (stretches(look, around) && !look.marginLeftAuto && !look.marginRightAuto) return withinX(across - marginX(look), look)
+  return withinX(fitted(slot, max(inside - marginX(look), 0), mut tree, looks, mut type, fields), look)
+}
+
+// As wide as it wants if there is room, and no less than it needs.
+export function fitted(slot: u32, room: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const most = contentWidth(slot, false, mut tree, looks, mut type, fields)
+  return most <= room ? most : max(room, contentWidth(slot, true, mut tree, looks, mut type, fields))
+}
+
+// Its height once it is `width` wide, in a parent with `room` in it, or null if that depends on this.
+export function heightAt(slot: u32, width: f32, room: f32 | null, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  return withinY(saidHeight(look, width, room) ?? contentHeight(slot, width, mut tree, looks, mut type, fields), look)
+}

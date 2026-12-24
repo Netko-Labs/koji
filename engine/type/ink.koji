@@ -18,6 +18,11 @@ const NOT_YET: u16 = u16.MAX
 const EMS: f32 = 2
 const EDGE: usize = 8
 
+// The nearest whole number, and of a half the one nearer to 0, as in mirin's host.
+export function whole(x: f32): f32 {
+  return x < 0 ? floor(x + 0.5) : ceil(x - 0.5)
+}
+
 export class Inks {
   tiles: Tile[]
   all: Ink[]
@@ -53,7 +58,7 @@ export class Inks {
     this.era += 1
     this.shelves.clear()
     this.bottom = 0
-    for (mut tile of this.tiles[4:]) tile = { w: NOT_YET }
+    for (const at of 4..this.tiles.length) this.tiles[at] = { w: NOT_YET }
   }
 
   // Puts a tile in the atlas that is not in it.
@@ -64,11 +69,11 @@ export class Inks {
     let about: Raster = {}
     const room = this.coverage.length
     const bytes = type_raster(font, glyph, size * scale, u32(at % 4), mut about, mut this.coverage, room)
-    if (bytes == 0) {
+    const { left, top, w, h } = about
+    if (bytes == 0 || max(w, h) > ATLAS) {
       this.tiles[at] = {}
       return
     }
-    const { left, top, w, h } = about
     const [u, v] = this.room(w, h)
     rim_glyph(u, v, w, h, this.coverage)
     this.tiles[at] = {

@@ -1,9 +1,10 @@
 // Scroll bars: they come with a scroll or the pointer, go again after a moment, and can be dragged.
 
 import { Engine } from '../engine'
+import { BAND, Bar, INSET, barIn } from '../paint/bars'
 import { Bars } from '../touch'
 import { NONE } from '../tree'
-import { around, scrollTo } from './point'
+import { first, scrollTo } from './point'
 import { corner } from './under'
 
 // Milliseconds: how long they stay, and how long they take to go, in how many steps.
@@ -11,28 +12,11 @@ const SHOWN: f64 = 900
 const FADE: f64 = 300
 const STEP: f64 = 60
 
-// What takes the pointer along a side, how far a bar is from the ends, and the least it is long.
-const BAND: f32 = 14
-const INSET: f32 = 3
-const SHORTEST: f32 = 28
 // What a page leaves of the one before.
 const OVERLAP: f32 = 24
 
-// One bar, along its side: how much is seen, how much is not, how far it is scrolled, and where the bar lies.
-export type Bar = { view: f32, more: f32, start: f32, length: f32, track: f32 }
-
 export function barOf(engine: Engine, slot: u32, across: bool): Bar | null {
-  const { w, h, insideW, insideH, scrollX, scrollY } = engine.tree
-  const look = engine.lookOf(slot)
-  const moreX = look.scrollX ? insideW[slot] - w[slot] : 0
-  const moreY = look.scroll ? insideH[slot] - h[slot] : 0
-  const view = across ? w[slot] : h[slot]
-  const more = across ? moreX : moreY
-  const at = across ? scrollX[slot] : scrollY[slot]
-  const track = view - INSET * 2 - (moreX > 0.5 && moreY > 0.5 ? BAND : 0)
-  if (more <= 0.5 || track <= 0) return null
-  const length = min(max(track * view / (view + more), min(SHORTEST, track)), track)
-  return Bar({ view, more, start: INSET + min(max(at / more, 0), 1) * (track - length), length, track })
+  return barIn(engine.tree, engine.lookOf(slot), slot, across)
 }
 
 export function showBar(mut engine: Engine, slot: u32, now: f64) {
@@ -50,7 +34,7 @@ export function showBar(mut engine: Engine, slot: u32, now: f64) {
 // Whether the pointer came to the bars of a view, or left them.
 export function barsAt(mut engine: Engine, now: f64) {
   if (engine.touch.held != 0) return
-  const slot = around(engine, engine.tree.hovered, look => look.scroll || look.scrollX)
+  const slot = first(engine, look => look.scroll || look.scrollX)
   let near: u32 = 0
   if (slot != NONE) {
     const { x, y } = corner(engine.tree, slot)

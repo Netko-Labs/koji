@@ -1,0 +1,83 @@
+// Where something `absolute` goes: by its own props, in all of the view around it but the border.
+
+import { Fields } from '../field'
+import { Look } from '../look'
+import { Tree } from '../tree'
+import { Type } from '../type'
+import { place } from './place'
+import { contentHeight, fitted, saidHeight, saidWidth, truncated, withinX, withinY } from './sizes'
+import { Align } from 'std/tags'
+
+// One way across the view around it, which is `whole` long. `from` and `to` are its distances from both ends, `before`
+// and `after` its margins there. Without a distance it is where it would be if it were alone in the view's
+// padding, `start` and `end`.
+type Way = { whole: f32, from: f32 | null, to: f32 | null, before: f32, after: f32, start: f32, end: f32, put: Put }
+
+type Put = 'start' | 'center' | 'end'
+
+// How long it can be there.
+function room(way: Way): f32 {
+  const { whole, from, to, before, after, start, end, put } = way
+  let size = whole - (from ?? 0) - (to ?? 0)
+  if (from == null && to == null) {
+    const middle = (start + whole - end) / 2
+    size = match (put) { 'start' => whole - start, 'end' => whole - end, 'center' => 2 * min(middle, whole - middle) }
+  }
+  return max(size - before - after, 0)
+}
+
+function offset(way: Way, size: f32): f32 {
+  const { whole, from, to, before, after, start, end, put } = way
+  if (from != null && (to == null || put == 'start')) return from + before
+  if (from != null && to != null) {
+    const free = whole - from - to - size - before - after
+    if (free >= 0) return from + before + (put == 'center' ? free / 2 : free)
+    // It hangs over the view's edges only if it is larger than the view.
+    const at = from + (put == 'center' ? free / 2 : free)
+    return max(min(at, whole - size - before - after), 0) + before
+  }
+  if (to != null) return whole - to - after - size
+  const free = whole - start - end - size - before - after
+  return start + before + match (put) { 'start' => 0, 'center' => free / 2, 'end' => free }
+}
+
+function put(align: Align | null): Put {
+  return match (align ?? 'stretch') { 'center' => 'center', 'end' => 'end', _ => 'start' }
+}
+
+export function float(slot: u32, around: u32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+  const [look, outer] = [looks[tree.look[slot]], looks[tree.look[around]]]
+  const { left, right, top, bottom, margin } = look
+  const { border, padding } = outer
+  const wide = max(tree.w[around] - border.left - border.right, 0)
+  const high = max(tree.h[around] - border.top - border.bottom, 0)
+  const row = outer.direction == 'row'
+  const along: Put = match (outer.justify ?? 'start') { 'center' => 'center', 'end' => 'end', _ => 'start' }
+  const pulledX = left != null && right != null
+  const pulledY = top != null && bottom != null
+  const own = put(look.alignSelf)
+  const aligned = put(look.alignSelf ?? outer.align)
+
+  const x: Way = {
+    whole: wide, from: left, to: right, before: margin.left, after: margin.right,
+    start: padding.left, end: padding.right, put: pulledX ? 'start' : row ? along : aligned,
+  }
+  const width = withinX(
+    saidWidth(look, truncated(slot, look, tree), wide)
+      ?? (pulledX ? room(x) : fitted(slot, room(x), mut tree, looks, mut type, fields)),
+    look,
+  )
+  const y: Way = {
+    whole: high, from: top, to: bottom, before: margin.top, after: margin.bottom,
+    start: padding.top, end: padding.bottom, put: pulledY ? own : row ? aligned : along,
+  }
+  const fills = pulledY && (look.alignSelf ?? 'stretch') == 'stretch'
+  const height = withinY(
+    saidHeight(look, width, high) ?? (fills ? room(y) : contentHeight(slot, width, mut tree, looks, mut type, fields)),
+    look,
+  )
+  const freeX = pulledX ? room(x) - width : 0
+  const pushedX = look.marginLeftAuto ? (look.marginRightAuto ? max(freeX, 0) / 2 : freeX) : 0
+  const pushedY = pulledY && look.marginTopAuto ? room(y) - height : 0
+  place(slot, border.left + offset(x, width) + pushedX, border.top + offset(y, height) + pushedY, width, height, true, mut tree, looks, mut type, fields)
+}

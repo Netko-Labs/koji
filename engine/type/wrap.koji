@@ -2,7 +2,8 @@
 // middle of a word that has no such place.
 
 import { BLANK } from './ink'
-import { BYTE, MAY, MUST } from './words'
+import { BYTE, FEED, MAY } from './words'
+import { TextAlign } from 'std/tags'
 
 // Glyphs from `from` up to `to`. `start` is the pen of the first, `end` where what is seen of them ends.
 export type Row = { from: usize, to: usize, start: f32, end: f32 }
@@ -13,13 +14,11 @@ export function rowsOf(pens: f32[], inks: u32[], bytes: u32[], last: f32, width:
   let from: usize = 0
   while (true) {
     let to = from
-    while (to < bytes.length && (to == from || bytes[to] & MUST == 0)) to += 1
-    // The glyph of the line feed ends its own line.
+    while (to < bytes.length && bytes[to] & FEED == 0) to += 1
     const fed = to < bytes.length
-    const past = fed ? to - 1 : to
-    rowsWithin(pens, inks, bytes, from, past, fed ? pens[past] : last, width, mut rows)
+    rowsWithin(pens, inks, bytes, from, to, fed ? pens[to] : last, width, mut rows)
     if (!fed) return
-    from = to
+    from = to + 1
   }
 }
 
@@ -60,6 +59,37 @@ function inkEnd(pens: f32[], inks: u32[], from: usize, to: usize): f32 {
   return pens[at]
 }
 
+// The row that the caret before a byte is on: at a place where a line was cut, the later one.
+export function rowOf(rows: Row[], bytes: u32[], length: usize, at: usize): usize {
+  let row = rows.length - 1
+  while (row > 0 && byteAt(bytes, rows[row].from, length) > at) row -= 1
+  return row
+}
+
+// The glyph that the last caret on a row stands before. Where a line was cut that is its last one, a space more
+// often than not: the caret after it is on the next row.
+export function lastOn(rows: Row[], row: usize, bytes: u32[]): usize {
+  const { from, to } = rows[row]
+  if (row + 1 == rows.length || rows[row + 1].from != to) return to
+  let last = to - 1
+  while (last > from && bytes[last] & BYTE == bytes[last - 1] & BYTE) last -= 1
+  return last
+}
+
+// The byte that a glyph stands for. After the last one that is the end of the text, which has `length` bytes.
+export function byteAt(bytes: u32[], glyph: usize, length: usize): usize {
+  return glyph < bytes.length ? usize(bytes[glyph] & BYTE) : length
+}
+
+// How far from the left of its box a line begins.
+export function aside(align: TextAlign, width: f32, line: f32): f32 {
+  return match (align) {
+    'left' => 0,
+    'center' => (width - line) / 2,
+    'right' => width - line,
+  }
+}
+
 // The widest word, and one more so that a sum that is off by a hair breaks none.
 export function leastOf(pens: f32[], inks: u32[], last: f32): f32 {
   let widest: f32 = 0
@@ -95,8 +125,10 @@ test 'a line ends at the last place it may' {
 
 test 'a line feed ends a line' {
   let rows: Row[] = []
-  rowsOf([0, 10, 0], [1, 0, 1], [0, 1, 2 | MUST], 10, 1000, mut rows)
+  rowsOf([0, 10, 0], [1, 0, 1], [0, 1 | FEED, 2], 10, 1000, mut rows)
   assert rows == [{ from: 0, to: 1, start: 0, end: 10 }, { from: 2, to: 3, start: 0, end: 10 }]
-  rowsOf([0, 0], [0, 1], [0, 1 | MUST], 10, 1000, mut rows)
+  rowsOf([0, 0], [0, 1], [0 | FEED, 1], 10, 1000, mut rows)
   assert rows.length == 2 && rows[0].to == 0
+  rowsOf([0, 10], [1, 0], [0, 1 | FEED], 0, 1000, mut rows)
+  assert rows == [{ from: 0, to: 1, start: 0, end: 10 }, { from: 2, to: 2, start: 0, end: 0 }]
 }

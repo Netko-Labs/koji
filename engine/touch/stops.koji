@@ -1,0 +1,151 @@
+// Where the keyboard can go, as in mirin ("Focus" in its docs/metal.md): Tab from one stop to the next, with a
+// `focusGroup` as one of them, the arrows inside it, and nowhere else while a `focusTrap` shows.
+
+import { Engine } from '../engine'
+import { focus } from './focus'
+import { about, scrollTo } from './point'
+import { corner } from './under'
+import { DOWN, END, HOME, LEFT, RIGHT, UP } from '../keys'
+import { Look } from '../look'
+import { NONE } from '../tree'
+
+type Stop = { slot: u32, group: u32, trap: u32 }
+
+type Walk = { all: Stop[], trap: u32 }
+
+function walk(engine: Engine, slot: u32, group: u32, trap: u32, mut out: Walk) {
+  if (engine.tree.kind[slot] == 'text') return
+  if (engine.tree.kind[slot] == 'input') {
+    out.all.push({ slot, group: NONE, trap })
+    return
+  }
+  const { focusable, focusGroup, focusTrap } = engine.lookOf(slot)
+  if (focusable) out.all.push({ slot, group, trap })
+  if (focusTrap) out.trap = slot
+  let inside = engine.tree.first[slot]
+  while (inside != NONE) {
+    walk(engine, inside, focusGroup ? slot : group, focusTrap ? slot : trap, mut out)
+    inside = engine.tree.after[inside]
+  }
+}
+
+// All that the keyboard can reach, in the order of the tree. The last trap in it holds the keyboard.
+function stops(engine: Engine): Stop[] {
+  let out = Walk({ all: [], trap: NONE })
+  if (engine.tree.root != NONE) walk(engine, engine.tree.root, NONE, NONE, mut out)
+  const { trap } = out
+  return trap == NONE ? out.all : [stop for stop of out.all if stop.trap == trap]
+}
+
+function traps(look: Look): bool {
+  return look.focusTrap
+}
+
+export function reaches(engine: Engine, slot: u32): bool {
+  if (engine.tree.kind[slot] != 'input' && !engine.lookOf(slot).focusable) return false
+  return !engine.reader.looks.some(traps) || stops(engine).some(stop => stop.slot == slot)
+}
+
+export function groupOf(engine: Engine, slot: u32): u32 {
+  if (engine.tree.kind[slot] == 'input') return NONE
+  let at = engine.tree.parent[slot]
+  while (at != NONE && !engine.lookOf(at).focusGroup) at = engine.tree.parent[at]
+  return at
+}
+
+export function tab(mut engine: Engine, back: bool, now: f64) {
+  const all = stops(engine)
+  let tabs: Stop[] = []
+  for (const stop of all) {
+    if (stop.group == NONE || !tabs.some(other => other.group == stop.group)) tabs.push(stop)
+  }
+  if (tabs.length == 0) return
+  const from = engine.tree.focused
+  const group = from == NONE ? NONE : groupOf(engine, from)
+  let next = back ? tabs.length - 1 : 0
+  for (const [i, stop] of tabs.entries()) {
+    if (stop.slot != from && (group == NONE || stop.group != group)) continue
+    next = (back ? i + tabs.length - 1 : i + 1) % tabs.length
+  }
+  go(mut engine, entry(engine, tabs[next], all), now)
+}
+
+// A group is entered where the keyboard was last, or at what is chosen in it.
+function entry(engine: Engine, stop: Stop, all: Stop[]): u32 {
+  if (stop.group == NONE) return stop.slot
+  const last = engine.tree.at(engine.touch.last.get(engine.tree.id[stop.group]) ?? 0)
+  let chosen = NONE
+  for (const { slot, group } of all) {
+    if (group != stop.group) continue
+    if (slot == last) return last
+    if (chosen == NONE && engine.lookOf(slot).chosen) chosen = slot
+  }
+  return chosen == NONE ? stop.slot : chosen
+}
+
+// An arrow, Home or End. False if that means nothing where the keyboard is.
+export function moveInGroup(mut engine: Engine, key: u32, now: f64): bool {
+  if (key != LEFT && key != UP && key != RIGHT && key != DOWN && key != HOME && key != END) return false
+  const from = engine.tree.focused
+  const group = from == NONE ? NONE : groupOf(engine, from)
+  if (group == NONE) return false
+  const all = [stop.slot for stop of stops(engine) if stop.group == group]
+  const at = all.indexOf(from)
+  if (at == null) return true
+  const end = all.length - 1
+  const to = match (key) {
+    HOME => 0,
+    END => end,
+    LEFT | UP => at == 0 ? 0 : at - 1,
+    _ => min(at + 1, end),
+  }
+  if (to == at) return true
+  go(mut engine, all[to], now)
+  if (engine.lookOf(group).selectsOnFocus) engine.touch.told.push(about(engine, { what: 'press' }, all[to]))
+  return true
+}
+
+function go(mut engine: Engine, slot: u32, now: f64) {
+  focus(mut engine, slot, true, now)
+  reveal(mut engine, slot, now)
+}
+
+// Scrolls what is around an element no more than it takes to see all of it.
+export function reveal(mut engine: Engine, slot: u32, now: f64) {
+  let at = engine.tree.parent[slot]
+  while (at != NONE) {
+    const { scroll, scrollX } = engine.lookOf(at)
+    if (scroll || scrollX) {
+      const [of, view] = [corner(engine.tree, slot), corner(engine.tree, at)]
+      const right = nearestTo(of.x - view.x, engine.tree.w[slot], engine.tree.w[at])
+      const down = nearestTo(of.y - view.y, engine.tree.h[slot], engine.tree.h[at])
+      scrollTo(mut engine, at, engine.tree.scrollX[at] + right, engine.tree.scrollY[at] + down, now)
+    }
+    at = engine.tree.parent[at]
+  }
+}
+
+function nearestTo(from: f32, long: f32, room: f32): f32 {
+  if (from < 0) return from + long > room ? 0 : from
+  return from + long > room ? min(from + long - room, from) : 0
+}
+
+// After a line of the driver's. Something that takes keys or holds them came: the window has them again. A field
+// that a trap covers gets them back when that is gone.
+export function follow(mut engine: Engine, now: f64) {
+  const { keyed } = engine.touch
+  const from = engine.tree.focused
+  if (replace(mut engine.reader.appeared, false) && from != NONE) {
+    if (engine.tree.kind[from] == 'input' && !reaches(engine, from)) engine.touch.covered = engine.tree.id[from]
+    focus(mut engine, NONE, keyed, now)
+  }
+  const wants = replace(mut engine.fields.wants, NONE)
+  if (wants != NONE && reaches(engine, wants)) focus(mut engine, wants, keyed, now)
+  const has = engine.tree.focused
+  if (has != NONE && !reaches(engine, has)) focus(mut engine, NONE, keyed, now)
+  if (engine.touch.covered == 0) return
+  const slot = engine.tree.at(engine.touch.covered)
+  if (slot != NONE && !reaches(engine, slot)) return
+  engine.touch.covered = 0
+  if (slot != NONE && engine.tree.focused == NONE) focus(mut engine, slot, keyed, now)
+}

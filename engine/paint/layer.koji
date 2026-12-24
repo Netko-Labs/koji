@@ -1,0 +1,70 @@
+// One layer, and which part of it is there.
+
+import { Draw } from '../rim'
+import { NONE } from '../tree'
+import { Box } from './boxes'
+import { Split } from './pen'
+
+export type Layer = {
+  // Whose it is. NONE is the window's.
+  slot: u32,
+  // Where in the GPU's list it is, and how much of that is its own.
+  first: u32 = 0,
+  count: u32 = 0,
+  room: u32 = 0,
+  // What `Pen` calls the time it was written.
+  time: u32 = 0,
+  // The last frame it was in.
+  frame: u32 = 0,
+  isStale: bool = true,
+  splits: Split[] = [],
+  // What was written of it: from its corner, in device pixels.
+  area: Box,
+  // Where its corner was then in the window, with nothing scrolled: sizes are rounded by that.
+  x: f32 = 0,
+  y: f32 = 0,
+  // Where its scroll bars are in the GPU's list.
+  bars: u32 = NONE,
+}
+
+export const NOWHERE: Box = { left: 0, top: 0, right: 0, bottom: 0 }
+// What adding up in another order can make of a number, and a bit.
+const SAME: f32 = 0.002
+// What is written ahead of somebody who scrolls, and behind, in what is seen of a layer.
+const AHEAD: f32 = 2
+const BEHIND: f32 = 0.5
+
+export function meet(a: Box, b: Box): Box {
+  const [left, top] = [max(a.left, b.left), max(a.top, b.top)]
+  return { left, top, right: max(min(a.right, b.right), left), bottom: max(min(a.bottom, b.bottom), top) }
+}
+
+export function holds(a: Box, b: Box): bool {
+  return a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom
+}
+
+// Whether sizes are rounded otherwise at `now` than at `was`.
+export function isOff(was: f32, now: f32): bool {
+  const by = now - was
+  return abs(by - round(by)) > SAME
+}
+
+export function isEmpty(a: Box): bool {
+  return a.left >= a.right || a.top >= a.bottom
+}
+
+export function part(first: u32, count: u32, dx: f32, dy: f32, cut: Box, opacity: f32): Draw {
+  const { left, top, right, bottom } = cut
+  return { first, count, dx, dy, left, top, right, bottom, opacity }
+}
+
+// What to write of a layer in which somebody scrolls: more of where that goes.
+export function ahead(area: Box, sight: Box): Box {
+  const [w, h] = [sight.right - sight.left, sight.bottom - sight.top]
+  return {
+    left: sight.left - w * (sight.left < area.left ? AHEAD : BEHIND),
+    top: sight.top - h * (sight.top < area.top ? AHEAD : BEHIND),
+    right: sight.right + w * (sight.right > area.right ? AHEAD : BEHIND),
+    bottom: sight.bottom + h * (sight.bottom > area.bottom ? AHEAD : BEHIND),
+  }
+}
