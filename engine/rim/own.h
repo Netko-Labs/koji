@@ -11,6 +11,9 @@ typedef struct {
   uint32_t serial;         // of the configure that asked for it
 } Room;
 
+// The other side counts on it.
+_Static_assert(sizeof(RimEvent) == 28 && sizeof(Shape) == 40 && sizeof(Draw) == 40, "rim.koji says otherwise");
+
 extern struct Window {
   struct wl_display *display;
   struct wl_surface *surface;
@@ -18,6 +21,7 @@ extern struct Window {
   struct wl_seat *seat;
   struct wp_cursor_shape_manager_v1 *shapes;
   struct wl_data_device_manager *clips;
+  uint32_t mods;     // which of RIM_SHIFT and the others are held
   uint32_t touched;  // the serial of the last key or button
   dev_t gpu;       // what the compositor draws with, 0 where it does not say
   Room room;       // what the compositor said last
@@ -45,9 +49,13 @@ void frame_starts(void);
 // input.c
 void input_open(void);
 void input_close(void);
+
+// keyboard.c
+void keyboard_open(struct wl_seat *seat);
+void keyboard_close(void);
 // When a held key says itself again, INT64_MAX for never.
-int64_t input_next(void);
-void input_repeat(int64_t now);
+int64_t keyboard_next(void);
+void keyboard_repeat(int64_t now);
 
 // clip.c
 void clip_open(void);

@@ -238,6 +238,7 @@ void frame_starts(void) {
     window.behind = window.told.width != window.room.width || window.told.height != window.room.height || window.told.scale != window.room.scale;
     answer(window.behind ? window.told.serial : window.room.serial);
   }
+  if (own.frame) wl_callback_destroy(own.frame);
   own.frame = wl_surface_frame(window.surface);
   wl_callback_add_listener(own.frame, &frame_listener, NULL);
   window.waiting = true;
@@ -258,7 +259,7 @@ int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t mil
     bool full = wl_display_flush(window.display) < 0 && errno == EAGAIN;
     all[0] = (struct pollfd){.fd = wl_display_get_fd(window.display), .events = POLLIN | (full ? POLLOUT : 0)};
     all[1] = (struct pollfd){.fd = clip_file(), .events = POLLIN};
-    int64_t next = input_next(), left = 0;
+    int64_t next = keyboard_next(), left = 0;
     if (next > until) next = until;
     bool over = happenings() || (window.refused && !window.waiting);
     if (!over && next == INT64_MAX) left = -1;
@@ -272,7 +273,7 @@ int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t mil
     }
     if (wl_display_dispatch_pending(window.display) < 0) return -1;
     if (some > 0 && all[1].revents) clip_read();
-    if (next != INT64_MAX) input_repeat(millis_now());
+    if (next != INT64_MAX) keyboard_repeat(millis_now());
     for (size_t i = 0; i < count; i++) {
       ready[i] = some > 0 && all[i + 2].revents != 0;
       over |= ready[i];

@@ -36,9 +36,12 @@ static inline Area area_shape(const Shape *shape, const Draw *draw) {
   return area_common(area_of(x - more, y - more, x + shape->w + more, y + shape->h + more), area_cut(draw));
 }
 
-// shapes.c
+// damage.c
 
-// Everything that may differ since `damage_done`, if `draws` is drawn.
-Area damage_find(const Draw *draws, size_t count);
+// A shape is about to be another, and was this.
+void damage_shape(uint32_t at, const Shape *was);
+// Everything that may differ since `damage_done`, if `draws` is drawn. `shapes` are as they are now.
+Area damage_find(const Shape *shapes, const Draw *draws, size_t count);
 // `draws` is on its way, and what comes next is compared to it.
 void damage_done(const Draw *draws, size_t count);
+void damage_close(void);
