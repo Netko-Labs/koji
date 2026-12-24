@@ -30,7 +30,8 @@ typedef struct {
 } RimEvent;
 
 // Opens the window and what draws in it. `title` and `app` end with a 0. The first RIM_SIZE is there to read
-// when this is back. 0, or -1 after saying why on stderr.
+// when this is back. 0, or -1 after saying why on stderr. The GPU is still being made ready then, on the side: if
+// that fails, `rim_draw` is -1. What else a program needs to start, it does before its first shape or letter.
 int32_t rim_open(const uint8_t *title, const uint8_t *app, uint32_t width, uint32_t height);
 void rim_close(void);
 // Sleeps until the compositor says something, one of `files` has something to read (`ready` says which), a
