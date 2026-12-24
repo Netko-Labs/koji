@@ -49,4 +49,6 @@ void input_repeat(int64_t now);
 
 // gpu.c
 int32_t gpu_open(void);
+// Waits until that is done. -1 if it failed, which it has said by then.
+int32_t gpu_opened(void);
 void gpu_close(void);

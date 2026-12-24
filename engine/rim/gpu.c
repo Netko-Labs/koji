@@ -1,4 +1,5 @@
 // Finds the GPU that the compositor draws with.
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -78,21 +79,26 @@ static const char *driver_of(dev_t device) {
   }
 }
 
-static VkResult make_instance(const char *drivers) {
-  static const char *const extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
+static VkResult make_instance(void) {
+  // The last two say how few images a present mode gets by with, and older drivers have not got them.
+  static const char *const extensions[] = {
+      VK_KHR_SURFACE_EXTENSION_NAME,
+      VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,
+      VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME,
+      VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME,
+  };
   VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pEngineName = "koji", .apiVersion = VK_API_VERSION_1_3};
   VkInstanceCreateInfo about = {
       .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
       .pApplicationInfo = &app,
-      .enabledExtensionCount = 2,
+      .enabledExtensionCount = 4,
       .ppEnabledExtensionNames = extensions,
   };
-  const char *select = "VK_LOADER_DRIVERS_SELECT";
-  bool ours = drivers && !getenv(select) && !getenv("VK_DRIVER_FILES") && !getenv("VK_ICD_FILENAMES");
-  if (ours) setenv(select, drivers, 1);
   VkResult result = vkCreateInstance(&about, NULL, &gpu.instance);
-  if (ours) unsetenv(select);
-  return result;
+  gpu.says_least = result == VK_SUCCESS;
+  if (result != VK_ERROR_EXTENSION_NOT_PRESENT) return result;
+  about.enabledExtensionCount = 2;
+  return vkCreateInstance(&about, NULL, &gpu.instance);
 }
 
 static bool is_compositors(VkPhysicalDevice device) {
@@ -167,15 +173,8 @@ static VkResult make_device(void) {
   return vkCreateDevice(gpu.physical, &about, NULL, &gpu.device);
 }
 
-int32_t gpu_open(void) {
-  const char *driver = window.gpu ? driver_of(window.gpu) : NULL;
-  if ((failed(make_instance(driver)) || !find_device()) && driver) {
-    if (gpu.instance) vkDestroyInstance(gpu.instance, NULL);
-    gpu.instance = NULL;
-    TRY(make_instance(NULL));
-    find_device();
-  }
-  if (!gpu.physical) return sorry("no GPU with Vulkan 1.3 can draw in this window");
+static int32_t open_all(Room room) {
+  if (failed(make_instance()) || !find_device()) return sorry("no GPU with Vulkan 1.3 can draw in this window");
   TRY(make_device());
   vkGetDeviceQueue(gpu.device, gpu.family, 0, &gpu.queue);
   VkWaylandSurfaceCreateInfoKHR surface = {
@@ -191,10 +190,50 @@ int32_t gpu_open(void) {
   TRY(vkCreateFence(gpu.device, &fence, NULL, &gpu.done));
   VkSemaphoreCreateInfo semaphore = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
   TRY(vkCreateSemaphore(gpu.device, &semaphore, NULL, &gpu.acquired));
-  return pipeline_open();
+  return pipeline_open() || frame_open(device_pixels(room.width, room.scale), device_pixels(room.height, room.scale)) ? -1 : 0;
+}
+
+// ---- on the side ----
+
+// Loading a driver is most of what it takes to start, and all of it waits for the disk or the linker. So it is
+// done on a thread, while the app gets its fonts and lays out what it shows, and is waited for by the first call
+// that needs a GPU.
+static struct {
+  pthread_t thread;
+  Room room;
+  int32_t failed;
+  bool running, asks;
+} start;
+
+static const char *const SELECT = "VK_LOADER_DRIVERS_SELECT";
+
+static void *begin(void *data) {
+  (void)data;
+  start.failed = open_all(start.room);
+  return NULL;
+}
+
+int32_t gpu_open(void) {
+  const char *driver = window.gpu ? driver_of(window.gpu) : NULL;
+  start.room = window.room;
+  start.asks = driver && !getenv(SELECT) && !getenv("VK_DRIVER_FILES") && !getenv("VK_ICD_FILENAMES");
+  if (start.asks) setenv(SELECT, driver, 1);
+  start.running = !pthread_create(&start.thread, NULL, begin, NULL);
+  if (!start.running) begin(NULL);
+  return 0;
+}
+
+int32_t gpu_opened(void) {
+  if (start.running) {
+    pthread_join(start.thread, NULL);
+    start.running = false;
+    if (start.asks) unsetenv(SELECT);
+  }
+  return start.failed;
 }
 
 void gpu_close(void) {
+  gpu_opened();
   if (gpu.device) {
     vkDeviceWaitIdle(gpu.device);
     frame_close();
