@@ -5,6 +5,8 @@ import { Align, Direction, Justify, TextAlign } from 'std/tags'
 
 export type Edges = { top: f32 = 0, right: f32 = 0, bottom: f32 = 0, left: f32 = 0 }
 
+export type Shadow = { x: f32, y: f32, blur: f32, spread: f32, color: u32 }
+
 // Colours are 0xAABBGGRR, as the GPU reads them, and 0 is none.
 export type Look = {
   // ---- the box ----
@@ -58,7 +60,7 @@ export type Look = {
   focusRingGapColor: u32 = 0,
   border: Edges = {},
   cornerRadius: f32 = 0,
-  shadow: string = '',
+  shadows: Shadow[] = [],
   opacity: f32 = 1,
   // ---- words, in a `<text>` or an `<input>` ----
   color: u32 = 0xff000000,
