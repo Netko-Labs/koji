@@ -121,19 +121,25 @@ export function contentHeight(slot: u32, width: f32, mut tree: Tree, looks: Look
   return height
 }
 
+// Leaves the heights of what is in it in `tree.aim`, as `rowHeight` leaves widths. If they can be others once that of
+// `slot` is known, the first one is UNKNOWN.
 function columnHeight(slot: u32, inside: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
   const look = looks[tree.look[slot]]
-  let [height, count] = [f32(0), f32(0)]
+  let [height, count, depends] = [f32(0), f32(0), look.wrap]
   let child = tree.first[slot]
   while (child != NONE) {
     const inner = looks[tree.look[child]]
     if (!inner.absolute) {
       const width = widthIn(child, look, inside, inside, mut tree, looks, mut type, fields)
-      height += heightAt(child, width, null, mut tree, looks, mut type, fields) + marginY(inner)
+      const own = heightAt(child, width, null, mut tree, looks, mut type, fields)
+      tree.aim[child] = own
+      height += own + marginY(inner)
       count += 1
+      if (inner.flex > 0 || inner.fill || inner.heightPercent != null) depends = true
     }
     child = tree.after[child]
   }
+  if (depends && tree.first[slot] != NONE) tree.aim[tree.first[slot]] = UNKNOWN
   return count > 1 ? height + look.gapY * (count - 1) : height
 }
 
