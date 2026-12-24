@@ -125,7 +125,9 @@ function main() {
   let start: f64 = 0
   let open = true
   while (open) {
-    if (rim_wait([], mut none, 0, -1) < 0) break
+    // Asking and being refused is what makes `rim_wait` wake for the next frame.
+    const now = kind != '' && rim_ready() != 0
+    if (rim_wait([], mut none, 0, now ? 0 : -1) < 0) break
     while (rim_event(mut event) != 0) {
       if (event.what == CLOSE) open = false
       if (event.what == SIZE) {
