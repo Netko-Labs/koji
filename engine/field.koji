@@ -26,7 +26,7 @@ export type Field = {
   // The caret, and whether it shows, which blinks. Then what is selected, a box a line, under the text.
   bar: Mark = { x: 0, y: 0, w: 0, h: 0 },
   lit: bool = false,
-  marks: Mark[],
+  marks: Mark[] = [],
 }
 
 export class Fields {
