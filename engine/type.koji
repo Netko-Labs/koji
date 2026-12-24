@@ -22,8 +22,10 @@ export type Room = { width: f32, height: f32 }
 export class Type {
   // Device pixels in a logical one.
   scale: f32 = 1
+  // Counts how often the atlas began anew. Shapes drawn in another era show other glyphs: draw them again.
+  era: u32 = 0
 
-  // The run that `text` is in `style`. The same again is the same run, for as long as `sweep` finds it in use.
+  // The run that `text` is in `style`. The same again is the same run, until a `sweep` finds that nobody kept it.
   run(text: string, style: Style): u32 {
     panic('not written yet')
   }
@@ -52,7 +54,14 @@ export class Type {
     panic('not written yet')
   }
 
-  // Lets go of runs that nobody has asked for in a while. Call it once a frame.
+  // Whether it holds twice what it did after the last sweep. Ask once a frame, and if so `keep` each run that
+  // is still shown and `sweep` the others away.
+  crowded(): bool {
+    return false
+  }
+
+  keep(run: u32) {}
+
   sweep() {}
 
   // Everything is set again: the scale has changed.
