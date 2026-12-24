@@ -21,7 +21,8 @@ enum {
   RIM_PASTE,    // what rim_paste asked for is there: rim_text has it, all of it
 };
 
-enum { RIM_SHIFT = 1, RIM_CTRL = 2, RIM_ALT = 4, RIM_LOGO = 8 };
+// RIM_REPEAT: of a RIM_KEY, that the key was down already.
+enum { RIM_SHIFT = 1, RIM_CTRL = 2, RIM_ALT = 4, RIM_LOGO = 8, RIM_REPEAT = 16 };
 
 typedef struct {
   uint32_t what, key, mods, millis;

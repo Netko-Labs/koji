@@ -25,6 +25,7 @@ export type Style = {
 }
 
 export type Room = { width: f32, height: f32 }
+export type Spot = { x: f32, y: f32 }
 
 type Set = { style: Style, cut: Cut, line: f32 }
 
@@ -149,6 +150,16 @@ export class Type {
     const { first, count, last } = this.runs.all[run]
     const [from, to] = [usize(first), usize(first) + usize(count)]
     return nearestOf(this.text(run), this.runs.pens[from:to], this.runs.bytes[from:to], last, x)
+  }
+
+  // The same for a field of several lines, wrapped in `width`: where the caret goes, from the corner of the
+  // text to the top of its line, and which byte is nearest to a place. At a soft wrap it is on the later line.
+  spot(run: u32, at: usize, width: f32): Spot {
+    panic('not written yet')
+  }
+
+  nearestIn(run: u32, x: f32, y: f32, width: f32): usize {
+    panic('not written yet')
   }
 
   // Whether it holds twice what it did after the last sweep. Ask once a frame, and if so `keep` each run that

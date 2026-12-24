@@ -106,3 +106,6 @@ function main() {
   let s = 'abc'
   for (mut c of s[1:]) c = 'x' // ! only part of an array
 }
+// === a constant that is not there, in a pattern
+const LEFT: u32 = 1
+function f(key: u32): bool { return match (key) { LEFT => true, RIGHT => true, _ => false } } // ! has no `RIGHT`

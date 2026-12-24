@@ -1,0 +1,89 @@
+// What stands inside an element: the words of a text, and all that an input says.
+
+import { BACKSLASH, byte, CLOSES, COMMA, LIST_END, QUOTE, readId } from './bytes'
+import { propAt } from './props'
+import { quoted } from 'std/json'
+
+export type FieldSays = {
+  id: u32 = 0,
+  value: string = '',
+  placeholder: string = '',
+  // The hash of the text that `value` was made from, and which of the driver's own changes it has seen.
+  over: u32 | null = null,
+  revision: u32 = 0,
+  // Every prop but those above, as they stand.
+  rest: string = '',
+  // Where the props begin, and where what comes after the input does.
+  props: usize,
+  at: usize = 0,
+}
+
+const FIELD = '{"type":"input","props":{'
+
+// Whether one text with nothing escaped in it is all there is from `at` on, up to the end of the list. Where it ends.
+export function plainEnd(bytes: u8[], at: usize): usize | null {
+  if (byte(bytes, at) != QUOTE) return null
+  let end = at + 1
+  while (end < bytes.length && bytes[end] != QUOTE && bytes[end] != BACKSLASH) end += 1
+  return byte(bytes, end) == QUOTE && byte(bytes, end + 1) == LIST_END ? end : null
+}
+
+// Puts all the texts of the list that begins at `at` in `words`. Where the bracket is that ends it.
+export function readWords(line: string, start: usize, mut words: string): usize | null {
+  const bytes = line.bytes()
+  words.clear()
+  if (byte(bytes, start) == LIST_END) return start
+  let at = start
+  while (byte(bytes, at) == QUOTE) {
+    const [text, end] = quoted(line, at)
+    if (end >= bytes.length) return null
+    words.append(text)
+    if (bytes[end] == LIST_END) return end
+    if (bytes[end] != COMMA) return null
+    at = end + 1
+  }
+  return null
+}
+
+export function readField(line: string, start: usize): FieldSays | null {
+  const bytes = line.bytes()
+  if (start > line.length || !line[start:].startsWith(FIELD)) return null
+  let says: FieldSays = { props: start + FIELD.length }
+  let at = says.props
+  while (byte(bytes, at) != CLOSES) {
+    const prop = propAt(bytes, at)
+    if (prop == null) return null
+    const text = bytes[prop.value] == QUOTE
+    match (line[prop.name:prop.nameEnd]) {
+      'id' => { if (text) says.id = readId(bytes, prop.value + 1)[0] },
+      'value' => { if (text) says.value = quoted(line, prop.value)[0] },
+      'placeholder' => { if (text) says.placeholder = quoted(line, prop.value)[0] },
+      'baseHash' => says.over = line[prop.value:prop.end].parse(),
+      'revision' => says.revision = line[prop.value:prop.end].parse() ?? 0,
+      _ => {
+        says.rest.append(line[prop.name:prop.end])
+        says.rest.append(',')
+      },
+    }
+    at = prop.end + usize(bytes[prop.end] == COMMA)
+  }
+  if (byte(bytes, at + 1) != CLOSES) return null
+  says.at = at + 2
+  return says
+}
+
+test 'the words of a text' {
+  let words = ''
+  assert readWords('["a","b\\n","\\u00e9"]}', 1, mut words) == 19 && words == 'ab\né'
+  assert readWords('[]', 1, mut words) == 1 && words == ''
+  assert readWords('["a"', 1, mut words) == null && readWords('["a","b', 1, mut words) == null
+  assert plainEnd('["ab"]'.bytes(), 1) == 4 && plainEnd('["a","b"]'.bytes(), 1) == null
+}
+
+test 'a field' {
+  const line = '{"type":"input","props":{"id":"4","width":24,"value":"a\\"b","baseHash":7,"onChange":true}},'
+  const says = readField(line, 0) ?? panic('it was not read')
+  assert says.id == 4 && says.value == 'a"b' && says.over == 7 && says.revision == 0
+  assert says.rest == 'width":24,onChange":true,' && says.at == line.length - 1
+  assert readField('{"type":"input","props":{"id":"4"', 0) == null
+}

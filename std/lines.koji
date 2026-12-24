@@ -31,3 +31,8 @@ export class Lines {
     return lines
   }
 }
+
+// These bytes as text, where they are. Null if they are not UTF-8.
+export function textOf(bytes: u8[]): view string | null {
+  return isText(bytes) ? __text(bytes) : null
+}

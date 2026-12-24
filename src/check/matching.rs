@@ -203,6 +203,12 @@ impl Checker<'_> {
             MatchPattern::Literal(literal) => self.fit_literal(literal, of, &ty)?,
             MatchPattern::Variant(name, fields) => {
                 let Some(Shape::Enum(variants)) = self.shape(&ty, line)? else {
+                    let named = ast::Expr { kind: ExprKind::Name(name.clone()), line };
+                    let is_const =
+                        self.lookup(name).is_some_and(|key| self.consts.contains_key(&key));
+                    if fields.is_empty() && is_const {
+                        return self.fit_literal(&named, of, &ty);
+                    }
                     return fail(line, format!("{} has no `{name}`", ty.show()));
                 };
                 let Some(at) = variants.iter().position(|(n, _)| n == name) else {

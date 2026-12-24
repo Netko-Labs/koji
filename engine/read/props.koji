@@ -1,0 +1,237 @@
+// The props of an element, by the names that mirin's host knows (`tree.rs`), as a `Look`.
+
+import { byte, CLOSES, COLON, COMMA, QUOTE, textEnd } from './bytes'
+import { color, shadows } from './colors'
+import { finish, Edges, Look } from '../look'
+import { Kind } from '../tree'
+import { skipped } from 'std/json'
+import { Align } from 'std/tags'
+
+// What an edge is told for all sides, for two, and for one.
+type Sides = {
+  all: f32 = 0,
+  across: f32 | null = null,
+  down: f32 | null = null,
+  top: f32 | null = null,
+  right: f32 | null = null,
+  bottom: f32 | null = null,
+  left: f32 | null = null,
+}
+
+export type Prop = { name: usize, nameEnd: usize, value: usize, end: usize }
+
+// The prop that begins at `at`, inside an object.
+export function propAt(bytes: u8[], at: usize): Prop | null {
+  if (byte(bytes, at) != QUOTE) return null
+  const nameEnd = textEnd(bytes, at + 1)
+  if (byte(bytes, nameEnd + 1) != COLON) return null
+  const value = nameEnd + 2
+  const end = byte(bytes, value) == QUOTE ? textEnd(bytes, value + 1) + 1 : skipped(bytes, value)
+  if (end >= bytes.length || bytes[end] != COMMA && bytes[end] != CLOSES) return null
+  return { name: at + 1, nameEnd, value, end }
+}
+
+// Reads the object whose first prop is at `start`. Null if it is none.
+export function readLook(kind: Kind, line: string, start: usize): Look | null {
+  let look = Look({})
+  let [padding, border] = [Sides({}), Sides({})]
+  const bytes = line.bytes()
+  let at = start
+  while (byte(bytes, at) != CLOSES) {
+    const prop = propAt(bytes, at)
+    if (prop == null) return null
+    const name = line[prop.name:prop.nameEnd]
+    const quoted = bytes[prop.value] == QUOTE
+    const value = quoted ? line[prop.value + 1:prop.end - 1] : line[prop.value:prop.end]
+    if (!sides(name, value, mut padding, mut border)) set(kind, name, value, mut look)
+    at = prop.end + usize(bytes[prop.end] == COMMA)
+  }
+  if (kind == 'input') {
+    // A line in a field of a set height is centered in it, and room above and under it would only cut it.
+    if (!look.multiline && look.height != null) padding.down = 0
+    if (look.borderColor != 0 || look.focusBorderColor != 0) border.all = 1
+  } else {
+    border.all = border.all >= 2 ? 2 : border.all >= 1 ? 1 : 0
+  }
+  look.padding = edges(padding)
+  look.border = edges(border)
+  finish(mut look)
+  return look
+}
+
+function edges(sides: Sides): Edges {
+  const [across, down] = [sides.across ?? sides.all, sides.down ?? sides.all]
+  return {
+    top: max(sides.top ?? down, 0),
+    right: max(sides.right ?? across, 0),
+    bottom: max(sides.bottom ?? down, 0),
+    left: max(sides.left ?? across, 0),
+  }
+}
+
+function sides(name: string, value: string, mut padding: Sides, mut border: Sides): bool {
+  const isPadding = name.startsWith('padding')
+  if (!isPadding && !name.startsWith('border') || name == 'borderColor') return false
+  const size: f32 | null = value.parse()
+  match (isPadding ? name[7:] : name[6:]) {
+    '' => padding.all = size ?? 0,
+    'Width' => border.all = size ?? 0,
+    'X' => padding.across = size,
+    'Y' => padding.down = size,
+    'Top' => { if (isPadding) padding.top = size else border.top = size },
+    'Right' => { if (isPadding) padding.right = size else border.right = size },
+    'Bottom' => { if (isPadding) padding.bottom = size else border.bottom = size },
+    'Left' => { if (isPadding) padding.left = size else border.left = size },
+    _ => { return false },
+  }
+  return true
+}
+
+function alignment(value: string): Align | null {
+  return match (value) {
+    'start' => 'start',
+    'center' => 'center',
+    'end' => 'end',
+    'stretch' => 'stretch',
+    'baseline' => 'baseline',
+    _ => null,
+  }
+}
+
+function weight(value: string): u32 {
+  return match (value) {
+    'thin' => 100,
+    'extralight' => 200,
+    'light' => 300,
+    'medium' => 500,
+    'semibold' => 600,
+    'bold' => 700,
+    'extrabold' => 800,
+    'black' => 900,
+    _ => 400,
+  }
+}
+
+function set(kind: Kind, name: string, value: string, mut look: Look) {
+  const size: f32 | null = value.parse()
+  const on = value == 'true'
+  match (name) {
+    'direction' => look.direction = value == 'row' ? 'row' : 'column',
+    'gap' => {
+      look.gapX = look.gapX == 0 ? size ?? 0 : look.gapX
+      look.gapY = look.gapY == 0 ? size ?? 0 : look.gapY
+    },
+    'gapX' => look.gapX = size ?? 0,
+    'gapY' => look.gapY = size ?? 0,
+    'marginTop' => look.margin.top = size ?? 0,
+    'marginRight' => look.margin.right = size ?? 0,
+    'marginBottom' => look.margin.bottom = size ?? 0,
+    'marginLeft' => look.margin.left = size ?? 0,
+    'marginLeftAuto' => look.marginLeftAuto = on,
+    'marginRightAuto' => look.marginRightAuto = on,
+    'marginTopAuto' => look.marginTopAuto = on,
+    'width' => look.width = size,
+    'height' => look.height = size,
+    'minWidth' => look.minWidth = size,
+    'minHeight' => look.minHeight = size,
+    'maxWidth' => look.maxWidth = size,
+    'maxHeight' => look.maxHeight = size,
+    'widthPercent' => look.widthPercent = size,
+    'heightPercent' => look.heightPercent = size,
+    'aspectRatio' => look.aspectRatio = size,
+    'absolute' => look.absolute = on,
+    'relative' => look.relative = on,
+    'top' => look.top = size,
+    'left' => look.left = size,
+    'right' => look.right = size,
+    'bottom' => look.bottom = size,
+    'wrap' => look.wrap = on,
+    'flex' => look.flex = size ?? 0,
+    'grow' => look.grow = size ?? 0,
+    'shrink' => look.shrink = on,
+    'fill' => look.fill = on,
+    'center' => {
+      if (on) {
+        look.align = look.align ?? 'center'
+        look.justify = look.justify ?? 'center'
+      }
+    },
+    'align' => {
+      if (kind == 'view') {
+        look.align = alignment(value)
+      } else {
+        look.textAlign = value == 'center' ? 'center' : value == 'right' ? 'right' : 'left'
+      }
+    },
+    'alignSelf' => look.alignSelf = alignment(value),
+    'justify' => look.justify = match (value) { 'center' => 'center', 'end' => 'end', 'between' => 'between', _ => 'start' },
+    'scroll' => look.scroll = on,
+    'scrollX' => look.scrollX = on,
+    'clip' => look.clip = on,
+    'background' => look.background = color(value),
+    'hoverBackground' => look.hoverBackground = color(value),
+    'pressedBackground' => look.pressedBackground = color(value),
+    'borderColor' => look.borderColor = color(value),
+    'hoverBorderColor' => look.hoverBorderColor = color(value),
+    'pressedBorderColor' => look.pressedBorderColor = color(value),
+    'focusBorderColor' => look.focusBorderColor = color(value),
+    'focusRingColor' => look.focusRingColor = color(value),
+    'focusRingGapColor' => look.focusRingGapColor = color(value),
+    'cornerRadius' => look.cornerRadius = size ?? 0,
+    'shadow' => look.shadows = shadows(value),
+    'opacity' => look.opacity = clamp(size ?? 1, 0, 1),
+    'color' => look.color = color(value),
+    'hoverColor' => look.hoverColor = color(value),
+    'placeholderColor' => look.placeholderColor = color(value),
+    'selectionColor' => look.selectionColor = color(value),
+    'size' => look.size = size ?? look.size,
+    'weight' => look.weight = weight(value),
+    'lineHeight' => look.lineHeight = size,
+    'mono' => look.mono = on,
+    'display' => look.display = on,
+    'tabular' => look.tabular = on,
+    'italic' => look.italic = on,
+    'underline' => look.underline = on,
+    'lineThrough' => look.lineThrough = on,
+    'truncate' => look.truncate = on,
+    'onPress' => look.onPress = on,
+    'onHover' => look.onHover = on,
+    'onPointer' => look.onPointer = on,
+    'onContextMenu' => look.onContextMenu = on,
+    'onWheel' => look.onWheel = on,
+    'onScroll' => look.onScroll = on,
+    'onLayout' => look.onLayout = on,
+    'onKeyDown' => look.onKeyDown = on,
+    'onWindowKey' => look.onWindowKey = on,
+    'onChange' => look.onChange = on,
+    'onSubmit' => look.onSubmit = on,
+    'onKey' => look.onKey = on,
+    'focusable' => look.focusable = on,
+    'occlude' => look.occlude = on,
+    'multiline' => look.multiline = on,
+    'readOnly' => look.readOnly = on,
+    'secure' => look.secure = on,
+    'autofocus' => look.autofocus = on,
+    'submitOnEnter' => look.submitOnEnter = on,
+    // What `readField` reads.
+    'id' | 'value' | 'placeholder' | 'revision' | 'baseHash' => {},
+    _ => look.unknown = look.unknown == '' ? name.clone() : `${look.unknown}, ${name}`,
+  }
+}
+
+test 'edges: a side wins over two, and two over all' {
+  const text = '"padding":4,"paddingX":8,"paddingTop":1,"borderWidth":1.5,"borderLeft":3,"gapX":1,"gap":5}'
+  const look = readLook('view', text, 0) ?? panic('it was not read')
+  assert look.padding == { top: 1, right: 8, bottom: 4, left: 8 }
+  assert look.border == { top: 1, right: 1, bottom: 1, left: 3 } && look.inset.left == 11
+  assert look.gapX == 1 && look.gapY == 5 && look.unknown == ''
+}
+
+test 'words, colours, and what nobody knows' {
+  const text = '"align":"center","background":"#102030","glow":[1,{"a":"}"}],"weight":"bold","flex":1}'
+  const look = readLook('view', text, 0) ?? panic('it was not read')
+  assert look.align == 'center' && look.background == 0xff302010 && look.weight == 700 && look.unknown == 'glow'
+  const words = readLook('text', '"align":"right","color":"#fff8"}', 0) ?? panic('it was not read')
+  assert words.textAlign == 'right' && words.align == null
+  assert readLook('text', '"align":"rig', 0) == null && readLook('text', '"size":1', 0) == null
+}

@@ -38,6 +38,13 @@ impl Gen<'_> {
                 return at;
             }
             "charEnd" => return self.char_end(args),
+            "replace" => {
+                let place = self.imm(&args[0]);
+                let new = self.imm(&args[1]);
+                let old = self.load(&e.ty, &place);
+                self.store(&e.ty, &new, &place);
+                return old;
+            }
             _ => {}
         }
         if let ("min" | "max", [Expr { kind: Kind::Op("select", sides), .. }]) = (name, args)

@@ -1,0 +1,205 @@
+// The pointer and the keyboard on a small window that nobody laid out: each element says where it is.
+
+import { Engine } from '../engine'
+import { ENTER, ESCAPE, HOME, LEFT, SPACE, TAB } from '../keys'
+import { CTRL, DOWN, FOCUS, Happened, KEY, LEAVE, LOGO, MOVE, PASTE, REPEAT, SHIFT, UP, WHEEL } from '../rim'
+import { NONE, PAINT } from '../tree'
+import { settle } from './settle'
+import { placed } from './under'
+import { textHash } from 'std/fields'
+
+const FIELD: u32 = 2
+const LIST: u32 = 3
+const ROW: u32 = 4
+const BUTTON: u32 = 5
+const NEXT: u32 = 6
+
+function window(): Engine {
+  let engine = new Engine()
+  engine.reader.looks = [
+    { onWindowKey: true },
+    { onChange: true, onSubmit: true, onKey: true },
+    { scroll: true, onScroll: true },
+    { onPress: true, onHover: true, hoverBackground: 5, focusable: true },
+    { onPress: true, pressedBackground: 6, onPointer: true },
+  ]
+  const root = placed(mut engine.tree, 'view', 0, NONE, 0, 0, 200, 200)
+  placed(mut engine.tree, 'input', 1, root, 0, 0, 200, 20)
+  const list = placed(mut engine.tree, 'view', 2, root, 0, 20, 200, 100)
+  const row = placed(mut engine.tree, 'view', 3, list, 0, 10, 200, 40)
+  placed(mut engine.tree, 'view', 4, row, 150, 10, 20, 20)
+  placed(mut engine.tree, 'view', 3, list, 0, 160, 200, 40)
+  engine.tree.insideH[list] = 200
+  engine.tree.insideW[list] = 200
+  field(mut engine, 'one two', null)
+  engine.take({ what: FOCUS, key: 1 }, '', 0)
+  settled(mut engine)
+  said(mut engine)
+  return engine
+}
+
+// The driver says what is in the field.
+function field(mut engine: Engine, value: string, over: u32 | null, revision: u32 = 0) {
+  const slot = engine.tree.at(FIELD)
+  const look = engine.reader.looks[1]
+  engine.tree.says[slot] = engine.fields.set(mut engine.tree, slot, engine.tree.says[slot], value, 'Search', over, revision, look, mut engine.type)
+}
+
+function settled(mut engine: Engine) {
+  engine.tree.settle()
+  for (mut state of engine.tree.state) state = 0
+}
+
+// What the driver has heard since: 'press 4', a line each.
+function said(mut engine: Engine): string {
+  let all: string[] = []
+  for (const { what, node, text, on } of engine.touch.told) {
+    all.push(what == 'hover' ? `${what} ${node} ${on}` : text == '' ? `${what} ${node}` : `${what} ${node} ${text}`)
+  }
+  engine.touch.told.clear()
+  return all.join(', ')
+}
+
+function to(mut engine: Engine, what: u32, x: f32, y: f32, millis: u32 = 0, mods: u32 = 0) {
+  engine.take({ what, x, y, key: 1, millis, mods }, '', f64(millis))
+}
+
+function types(mut engine: Engine, key: u32, mods: u32 = 0, text: string = '') {
+  engine.take({ what: KEY, key, mods }, text, 0)
+}
+
+function isNew(engine: Engine, id: u32): bool {
+  return engine.tree.state[engine.tree.at(id)] & PAINT != 0
+}
+
+test 'a press is let go where it began' {
+  let engine = window()
+  to(mut engine, MOVE, 10, 50)
+  assert said(mut engine) == 'hover 4 true' && isNew(engine, ROW) && !isNew(engine, BUTTON) && engine.touch.cursor == 1
+  settled(mut engine)
+  to(mut engine, MOVE, 160, 50)
+  assert said(mut engine) == '' && !isNew(engine, ROW) && engine.tree.hovered == engine.tree.at(BUTTON)
+  to(mut engine, DOWN, 160, 50)
+  assert said(mut engine) == 'pointer 5 down' && isNew(engine, BUTTON) && engine.tree.pressed == engine.tree.at(BUTTON)
+  to(mut engine, UP, 160, 50)
+  assert said(mut engine) == 'pointer 5 up, press 5' && engine.tree.pressed == NONE
+  to(mut engine, DOWN, 160, 50)
+  to(mut engine, MOVE, 10, 50)
+  to(mut engine, UP, 10, 50)
+  assert said(mut engine) == 'pointer 5 down, pointer 5 move, pointer 5 up'
+  settled(mut engine)
+  engine.take({ what: LEAVE }, '', 0)
+  assert said(mut engine) == 'hover 4 false' && isNew(engine, ROW) && engine.touch.cursor == 0
+}
+
+test 'an element that is gone is not pressed' {
+  let engine = window()
+  to(mut engine, DOWN, 160, 50)
+  engine.tree.remove(engine.tree.at(ROW))
+  said(mut engine)
+  to(mut engine, UP, 160, 50)
+  assert said(mut engine) == ''
+}
+
+test 'the wheel stops at the end, and what comes under the pointer lights up' {
+  let engine = window()
+  to(mut engine, MOVE, 10, 100)
+  engine.take({ what: WHEEL, x: 10, y: 100 }, '', 0)
+  const list = engine.tree.at(LIST)
+  assert engine.tree.scrollY[list] == 100 && engine.tree.news && engine.tree.bars[list] == 1
+  settle(mut engine, false)
+  assert engine.tree.hovered == engine.tree.at(NEXT) && said(mut engine) == 'hover 6 true, scroll 3'
+  engine.tree.news = false
+  engine.take({ what: WHEEL, x: 10, y: 100 }, '', 0)
+  assert !engine.tree.news
+  assert engine.tick(1000) == 1020 && engine.tree.bars[list] < 1 && engine.tick(1300) == Infinity && engine.tree.bars[list] == 0
+}
+
+test 'a bar is dragged' {
+  let engine = window()
+  const list = engine.tree.at(LIST)
+  to(mut engine, MOVE, 195, 30)
+  assert engine.tree.barHeld[list]
+  to(mut engine, DOWN, 195, 30)
+  to(mut engine, MOVE, 100, 53.5)
+  assert engine.tree.scrollY[list] == 50
+  to(mut engine, UP, 100, 53.5)
+  assert said(mut engine) == 'hover 4 true, hover 4 false' && !engine.tree.barHeld[list]
+}
+
+test 'a field between two writers' {
+  let engine = window()
+  to(mut engine, DOWN, 100, 10)
+  to(mut engine, UP, 100, 10)
+  settle(mut engine, true)
+  assert said(mut engine) == 'typing 0' && engine.touch.cursor == 2 && engine.tree.focused == engine.tree.at(FIELD)
+  types(mut engine, 33, text: '!')
+  assert said(mut engine) == 'change 2 one two!'
+  settled(mut engine)
+  // The driver says it back, and nothing is new.
+  field(mut engine, 'one two!', textHash('one two!'))
+  assert !engine.tree.news && engine.fields.changes.length == 0
+  // It writes over the text before the last letter, and that letter stays.
+  types(mut engine, 63, text: '?')
+  said(mut engine)
+  field(mut engine, 'ONE two!', textHash('one two!'))
+  assert engine.fields.all[0].text == 'ONE two!?' && engine.fields.changes.length == 1
+  // It refuses a letter: the same value again, over the text with it.
+  engine.fields.changes.clear()
+  field(mut engine, 'ONE two!', textHash('ONE two!?'), revision: 1)
+  assert engine.fields.all[0].text == 'ONE two!' && engine.fields.changes.length == 0
+  types(mut engine, ENTER)
+  types(mut engine, ESCAPE)
+  assert said(mut engine) == 'submit 2 ONE two!, key 2 Escape'
+}
+
+test 'letters copied, cut and pasted' {
+  let engine = window()
+  types(mut engine, TAB)
+  types(mut engine, HOME)
+  types(mut engine, LEFT + 2, mods: SHIFT | CTRL)
+  types(mut engine, 99, mods: CTRL)
+  assert engine.touch.copied == 'one'
+  types(mut engine, 120, mods: LOGO)
+  assert engine.fields.all[0].text == ' two'
+  types(mut engine, 118, mods: CTRL)
+  assert engine.touch.pastes
+  engine.take({ what: PASTE }, 'three\n', 0)
+  assert engine.fields.all[0].text == 'three  two'
+}
+
+test 'Tab goes around, and shows it' {
+  let engine = window()
+  types(mut engine, TAB)
+  assert engine.tree.focused == engine.tree.at(FIELD) && !engine.tree.ring
+  types(mut engine, TAB)
+  assert engine.tree.focused == engine.tree.at(ROW) && engine.tree.ring
+  types(mut engine, SPACE, text: ' ')
+  types(mut engine, SPACE, mods: REPEAT, text: ' ')
+  assert said(mut engine) == 'press 4'
+  types(mut engine, TAB)
+  assert engine.tree.focused == engine.tree.at(NEXT) && engine.tree.scrollY[engine.tree.at(LIST)] == 100
+  types(mut engine, 97, text: 'a')
+  assert said(mut engine) == 'windowkey 1 a'
+  types(mut engine, TAB)
+  types(mut engine, 0xfe20, mods: SHIFT)
+  assert engine.tree.focused == engine.tree.at(NEXT)
+  to(mut engine, DOWN, 10, 199)
+  assert engine.tree.focused == NONE && !engine.tree.ring
+}
+
+test 'two presses are a word' {
+  let engine = window()
+  engine.tick(0)
+  settle(mut engine, true)
+  const x = engine.fields.all[0].x + 1
+  to(mut engine, DOWN, x, 10, millis: 1000)
+  to(mut engine, UP, x, 10, millis: 1010)
+  to(mut engine, DOWN, x, 10, millis: 1200)
+  assert engine.fields.all[0].anchor == 0 && engine.fields.all[0].caret == 3
+  to(mut engine, MOVE, 199, 10, millis: 1300)
+  assert engine.fields.all[0].caret == 7
+  to(mut engine, UP, 199, 10, millis: 1300)
+  to(mut engine, MOVE, 0, 10, millis: 1300)
+  assert engine.fields.all[0].caret == 7
+}

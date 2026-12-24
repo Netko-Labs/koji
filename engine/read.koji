@@ -1,16 +1,277 @@
-// What a driver sends, into the tree: mirin's own lines, a whole tree or a patch.
+// What a driver sends, into the tree: mirin's own lines, a whole tree or a patch ("Patches" in its docs/metal.md).
 
 import { Fields } from './field'
-import { Look } from './look'
-import { Tree } from './tree'
-import { Type } from './type'
+import { Look, sameRoom } from './look'
+import { byte, CLOSES, COMMA, LIST_END, QUOTE, readId, stands, textEnd } from './read/bytes'
+import { Heads } from './read/heads'
+import { plainEnd, readField, readWords } from './read/says'
+import { NONE, ORDER, PAINT, SIZED, Tree } from './tree'
+import { Places } from './places'
+import { Style, Type } from './type'
+
+const PATCH = '{"patch":['
+const OP = '{"op":"'
+
+// How to take back what a patch did, should a later part of it make no sense.
+type Undo =
+  Added { slot: u32 }
+  | Moved { slot: u32, parent: u32, next: u32 }
+  | Removed { slot: u32, parent: u32, next: u32 }
+  | Changed { slot: u32, look: u32, says: u32 }
 
 export class Reader {
   // Every look there is. `tree.look` counts in here.
   looks: Look[]
+  heads: Heads
+  undo: Undo[]
+  words: string
+  // While a whole tree comes: where the elements of the one before it are.
+  before: Places
 
   // Does what a line says. False if it cannot, and then the driver is to send all of it again (`resync`).
   take(line: string, mut tree: Tree, mut type: Type, mut fields: Fields): bool {
-    panic('not written yet')
+    const bytes = line.bytes()
+    const well = stands(bytes, 0, PATCH.bytes())
+      ? this.patch(line, mut tree, mut type, mut fields)
+      : this.whole(line, mut tree, mut type, mut fields)
+    while (const field = tree.left.pop()) fields.drop(field)
+    return well
   }
+
+  // What the driver calls by the same id stays scrolled, typed in and focused as it was.
+  private whole(line: string, mut tree: Tree, mut type: Type, mut fields: Fields): bool {
+    const [old, focused, hovered] = [tree.root, idOf(tree, tree.focused), idOf(tree, tree.hovered)]
+    this.before = replace(mut tree.places, new Places())
+    tree.root = NONE
+    const end = this.grow(line, 0, NONE, NONE, mut tree, mut type, mut fields)
+    if (end == null) {
+      if (tree.root != NONE) tree.remove(tree.root)
+      tree.places = replace(mut this.before, new Places())
+      tree.root = old
+      return false
+    }
+    if (old != NONE) {
+      const root = tree.root
+      tree.remove(old)
+      tree.root = root
+      tree.focused = focused == 0 ? NONE : tree.at(focused)
+      tree.hovered = hovered == 0 ? NONE : tree.at(hovered)
+    }
+    this.before = new Places()
+    return true
+  }
+
+  private patch(line: string, mut tree: Tree, mut type: Type, mut fields: Fields): bool {
+    this.undo.clear()
+    if (tree.root == NONE) return false
+    const bytes = line.bytes()
+    let at = PATCH.length
+    while (byte(bytes, at) != LIST_END) {
+      const end = this.change(line, at, mut tree, mut type, mut fields)
+      if (end == null) {
+        this.takeBack(mut tree)
+        return false
+      }
+      at = end + usize(byte(bytes, end) == COMMA)
+    }
+    for (const step of this.undo) {
+      match (step) { Removed { slot } => tree.forget(slot), _ => {} }
+    }
+    return true
+  }
+
+  // One of the changes in a patch. Where it ends.
+  private change(line: string, start: usize, mut tree: Tree, mut type: Type, mut fields: Fields): usize | null {
+    const bytes = line.bytes()
+    if (!stands(bytes, start, OP.bytes())) return null
+    const nameEnd = textEnd(bytes, start + OP.length)
+    const op = line[start + OP.length:nameEnd]
+    let [slot, parent, next] = [NONE, NONE, NONE]
+    let at = nameEnd + 1
+    while (byte(bytes, at) == COMMA) {
+      const keyEnd = textEnd(bytes, at + 2)
+      const key = line[min(at + 2, keyEnd):keyEnd]
+      if (key == 'node') {
+        const end = match (op) {
+          'insert' => this.insert(line, keyEnd + 2, parent, next, mut tree, mut type, mut fields),
+          'set' => this.set(line, keyEnd + 2, slot, mut tree, mut type, mut fields),
+          _ => null,
+        }
+        return end != null && byte(bytes, end) == CLOSES ? end + 1 : null
+      }
+      const [id, end] = readId(bytes, keyEnd + 3)
+      const found = id == 0 ? NONE : tree.at(id)
+      if (found == NONE) return null
+      match (key) {
+        'id' => slot = found,
+        'parent' => parent = found,
+        'before' => next = found,
+        _ => { return null },
+      }
+      at = end + 1
+    }
+    if (byte(bytes, at) != CLOSES || slot == NONE || slot == tree.root) return null
+    const [was, wasNext] = [tree.parent[slot], tree.after[slot]]
+    if (op == 'remove') {
+      tree.detach(slot)
+      this.undo.push(Removed({ slot, parent: was, next: wasNext }))
+    } else {
+      if (op != 'move' || !fits(tree, parent, next) || tree.holds(slot, parent)) return null
+      if (next != slot) tree.move(slot, parent, next)
+      this.undo.push(Moved({ slot, parent: was, next: wasNext }))
+    }
+    return at + 1
+  }
+
+  private takeBack(mut tree: Tree) {
+    while (const step = this.undo.pop()) {
+      match (step) {
+        Added { slot } => tree.remove(slot),
+        Moved { slot, parent, next } => tree.move(slot, parent, next),
+        Removed { slot, parent, next } => tree.attach(slot, parent, next),
+        Changed { slot, look, says } => {
+          tree.look[slot] = look
+          tree.says[slot] = says
+          tree.mark(slot, SIZED | PAINT)
+        },
+      }
+    }
+  }
+
+  private insert(line: string, at: usize, parent: u32, next: u32, mut tree: Tree, mut type: Type, mut fields: Fields): usize | null {
+    if (parent == NONE || !fits(tree, parent, next)) return null
+    const back = next == NONE ? tree.last[parent] : tree.before[next]
+    const end = this.grow(line, at, parent, next, mut tree, mut type, mut fields)
+    const slot = next == NONE ? tree.last[parent] : tree.before[next]
+    if (slot != back) this.undo.push(Added({ slot }))
+    return end
+  }
+
+  // An element says its props again, or its words. What is in a view stays.
+  private set(line: string, start: usize, slot: u32, mut tree: Tree, mut type: Type, mut fields: Fields): usize | null {
+    if (slot == NONE) return null
+    const bytes = line.bytes()
+    const [id, look, says] = [tree.id[slot], tree.look[slot], tree.says[slot]]
+    if (tree.kind[slot] == 'input') {
+      const field = readField(line, start)
+      if (field == null || field.id != id) return null
+      const head = this.heads.field(line, field.props, field.rest, mut this.looks)
+      if (head == NONE) return null
+      this.undo.push(Changed({ slot, look, says }))
+      this.restyle(slot, head, mut tree)
+      const { value, placeholder, over, revision } = field
+      tree.says[slot] = fields.set(mut tree, slot, says, value, placeholder, over, revision, this.looks[head], mut type)
+      return field.at
+    }
+    const found = this.heads.find(line, start, mut this.looks)
+    if (found == null || found.id != id || this.heads.all[found.head].kind != tree.kind[slot]) return null
+    this.undo.push(Changed({ slot, look, says }))
+    this.restyle(slot, found.head, mut tree)
+    if (tree.kind[slot] == 'view') {
+      if (this.heads.all[found.head].leaf) return byte(bytes, found.at) == CLOSES ? found.at + 1 : null
+      return byte(bytes, found.at) == LIST_END && byte(bytes, found.at + 1) == CLOSES ? found.at + 2 : null
+    }
+    const words = this.say(line, found.at, found.head, mut type)
+    if (words == null || byte(bytes, words[1]) != CLOSES) return null
+    if (words[0] != says) {
+      tree.says[slot] = words[0]
+      tree.mark(slot, SIZED | PAINT)
+    }
+    return words[1] + 1
+  }
+
+  private restyle(slot: u32, look: u32, mut tree: Tree) {
+    const [old, now] = [this.looks[tree.look[slot]], this.looks[look]]
+    if (tree.look[slot] == look) return
+    tree.look[slot] = look
+    const fades = old.opacity != now.opacity && tree.first[slot] != NONE
+    tree.mark(slot, (sameRoom(old, now) ? PAINT : SIZED | PAINT) | (fades ? ORDER : 0))
+  }
+
+  // The run of a text whose words begin at `at`, and where what comes after them is.
+  private say(line: string, at: usize, look: u32, mut type: Type): [u32, usize] | null {
+    const style = this.heads.styles[look]
+    if (const end = plainEnd(line.bytes(), at)) return [type.run(line[at + 1:end], style), end + 2]
+    const end = readWords(line, at, mut this.words)
+    if (end == null) return null
+    return [type.run(this.words, style), end + 1]
+  }
+
+  // The element that begins at `start`, and all in it, as new ones. Where it ends.
+  private grow(line: string, start: usize, parent: u32, next: u32, mut tree: Tree, mut type: Type, mut fields: Fields): usize | null {
+    const bytes = line.bytes()
+    let around = parent
+    let before = next
+    let at = start
+    while (true) {
+      const found = this.heads.find(line, at, mut this.looks)
+      if (found == null) {
+        const end = this.field(line, at, around, before, mut tree, mut type, mut fields)
+        if (end == null) return null
+        at = end
+      } else {
+        const { head, id } = found
+        if (id != 0 && tree.at(id) != NONE) return null
+        const { kind, leaf } = this.heads.all[head]
+        const slot = tree.add(kind, id, head, around, before)
+        at = found.at
+        if (kind == 'text') {
+          const words = this.say(line, at, head, mut type)
+          if (words == null) return null
+          tree.says[slot] = words[0]
+          at = words[1]
+        } else if (!leaf) {
+          this.scrolled(slot, mut tree)
+          if (byte(bytes, at) != LIST_END) {
+            around = slot
+            before = NONE
+            continue
+          }
+          at += 1
+        }
+        if (byte(bytes, at) != CLOSES) return null
+        at += 1
+      }
+      while (around != parent && byte(bytes, at) == LIST_END) {
+        if (byte(bytes, at + 1) != CLOSES) return null
+        at += 2
+        around = tree.parent[around]
+      }
+      if (around == parent) return at
+      if (byte(bytes, at) != COMMA) return null
+      at += 1
+    }
+  }
+
+  private field(line: string, start: usize, parent: u32, next: u32, mut tree: Tree, mut type: Type, mut fields: Fields): usize | null {
+    const says = readField(line, start)
+    if (says == null || says.id == 0 || tree.at(says.id) != NONE) return null
+    const head = this.heads.field(line, says.props, says.rest, mut this.looks)
+    if (head == NONE) return null
+    const slot = tree.add('input', says.id, head, parent, next)
+    const old = this.before.get(says.id)
+    let was = NONE
+    if (old != NONE && tree.kind[old] == 'input') was = replace(mut tree.says[old], NONE)
+    const { value, placeholder, over, revision } = says
+    tree.says[slot] = fields.set(mut tree, slot, was, value, placeholder, over, revision, this.looks[head], mut type)
+    return says.at
+  }
+
+  private scrolled(slot: u32, mut tree: Tree) {
+    const look = this.looks[tree.look[slot]]
+    if (!look.scroll && !look.scrollX) return
+    const old = this.before.get(tree.id[slot])
+    if (old == NONE) return
+    tree.scrollX[slot] = tree.scrollX[old]
+    tree.scrollY[slot] = tree.scrollY[old]
+  }
+}
+
+function idOf(tree: Tree, slot: u32): u32 {
+  return slot == NONE ? 0 : tree.id[slot]
+}
+
+// Whether something can go into `parent` in front of `next`.
+function fits(tree: Tree, parent: u32, next: u32): bool {
+  return parent != NONE && tree.kind[parent] == 'view' && (next == NONE || tree.parent[next] == parent)
 }

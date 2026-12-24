@@ -1,0 +1,139 @@
+// Scroll bars: they come with a scroll or the pointer, go again after a moment, and can be dragged.
+
+import { Engine } from '../engine'
+import { Bars } from '../touch'
+import { NONE } from '../tree'
+import { around, scrollTo } from './point'
+import { corner } from './under'
+
+// Milliseconds: how long they stay, and how long they take to go, in how many steps.
+const SHOWN: f64 = 900
+const FADE: f64 = 300
+const STEP: f64 = 60
+
+// What takes the pointer along a side, how far a bar is from the ends, and the least it is long.
+const BAND: f32 = 14
+const INSET: f32 = 3
+const SHORTEST: f32 = 28
+// What a page leaves of the one before.
+const OVERLAP: f32 = 24
+
+// One bar, along its side: how much is seen, how much is not, how far it is scrolled, and where the bar lies.
+export type Bar = { view: f32, more: f32, start: f32, length: f32, track: f32 }
+
+export function barOf(engine: Engine, slot: u32, across: bool): Bar | null {
+  const { w, h, insideW, insideH, scrollX, scrollY } = engine.tree
+  const look = engine.lookOf(slot)
+  const moreX = look.scrollX ? insideW[slot] - w[slot] : 0
+  const moreY = look.scroll ? insideH[slot] - h[slot] : 0
+  const view = across ? w[slot] : h[slot]
+  const more = across ? moreX : moreY
+  const at = across ? scrollX[slot] : scrollY[slot]
+  const track = view - INSET * 2 - (moreX > 0.5 && moreY > 0.5 ? BAND : 0)
+  if (more <= 0.5 || track <= 0) return null
+  const length = min(max(track * view / (view + more), min(SHORTEST, track)), track)
+  return Bar({ view, more, start: INSET + min(max(at / more, 0), 1) * (track - length), length, track })
+}
+
+export function showBar(mut engine: Engine, slot: u32, now: f64) {
+  const id = engine.tree.id[slot]
+  engine.tree.bars[slot] = 1
+  engine.tree.news = true
+  for (mut each of engine.touch.bars) {
+    if (each.id != id) continue
+    each.since = now
+    return
+  }
+  engine.touch.bars.push({ id, since: now })
+}
+
+// Whether the pointer came to the bars of a view, or left them.
+export function barsAt(mut engine: Engine, now: f64) {
+  if (engine.touch.held != 0) return
+  const slot = around(engine, engine.tree.hovered, look => look.scroll || look.scrollX)
+  let near: u32 = 0
+  if (slot != NONE) {
+    const { x, y } = corner(engine.tree, slot)
+    const [left, top] = [engine.touch.x - x, engine.touch.y - y]
+    const down = left >= engine.tree.w[slot] - BAND && barOf(engine, slot, false) != null
+    const across = !down && top >= engine.tree.h[slot] - BAND && barOf(engine, slot, true) != null
+    if (down || across) near = engine.tree.id[slot]
+    engine.touch.across = across
+  }
+  const was = engine.touch.near
+  if (near == was) return
+  engine.touch.near = near
+  if (was != 0 && engine.tree.at(was) != NONE) {
+    engine.tree.barHeld[engine.tree.at(was)] = false
+    showBar(mut engine, engine.tree.at(was), now)
+  }
+  if (near == 0) return
+  engine.tree.barHeld[slot] = true
+  showBar(mut engine, slot, now)
+}
+
+function along(engine: Engine, slot: u32): f32 {
+  const { x, y } = corner(engine.tree, slot)
+  return engine.touch.across ? engine.touch.x - x : engine.touch.y - y
+}
+
+function scrollAlong(mut engine: Engine, slot: u32, to: f32, now: f64) {
+  const [x, y] = [engine.tree.scrollX[slot], engine.tree.scrollY[slot]]
+  const across = engine.touch.across
+  scrollTo(mut engine, slot, across ? to : x, across ? y : to, now)
+}
+
+// Takes the bar, or goes a page towards the pointer. False if there is none where it is.
+export function pressBar(mut engine: Engine, now: f64): bool {
+  const slot = engine.touch.near == 0 ? NONE : engine.tree.at(engine.touch.near)
+  if (slot == NONE) return false
+  const bar = barOf(engine, slot, engine.touch.across)
+  if (bar == null) return false
+  const at = along(engine, slot)
+  if (bar.start <= at <= bar.start + bar.length) {
+    engine.touch.held = engine.tree.id[slot]
+    engine.touch.grip = at - bar.start
+    return true
+  }
+  const page = max(bar.view - OVERLAP, bar.view / 2)
+  const is = engine.touch.across ? engine.tree.scrollX[slot] : engine.tree.scrollY[slot]
+  scrollAlong(mut engine, slot, at > bar.start ? is + page : is - page, now)
+  return true
+}
+
+export function dragBar(mut engine: Engine, now: f64) {
+  const slot = engine.tree.at(engine.touch.held)
+  const bar = slot == NONE ? null : barOf(engine, slot, engine.touch.across)
+  if (bar == null) {
+    engine.touch.held = 0
+    return
+  }
+  const free = bar.track - bar.length
+  const start = along(engine, slot) - engine.touch.grip - INSET
+  scrollAlong(mut engine, slot, free > 0 ? min(max(start / free, 0), 1) * bar.more : 0, now)
+}
+
+// Takes them away bit by bit. When it is to be asked again, or Infinity.
+export function dimBars(mut engine: Engine, now: f64): f64 {
+  let due = Infinity
+  let kept: Bars[] = []
+  for (const each of engine.touch.bars.clone()) {
+    const slot = engine.tree.at(each.id)
+    if (slot == NONE) continue
+    if (engine.tree.barHeld[slot]) {
+      kept.push(each)
+      continue
+    }
+    const gone = floor(max(now - each.since - SHOWN, 0) / STEP) * STEP
+    const seen = f32(max(1 - gone / FADE, 0))
+    if (engine.tree.bars[slot] != seen) {
+      engine.tree.bars[slot] = seen
+      engine.tree.news = true
+    }
+    if (seen == 0) continue
+    kept.push(each)
+    due = min(due, each.since + SHOWN + gone + STEP)
+  }
+  engine.touch.bars = kept
+  return due
+}
