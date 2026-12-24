@@ -1,6 +1,6 @@
 import { Easel } from './easel'
 import { BOX, SHADOW } from '../rim'
-import { Kind, NONE } from '../tree'
+import { Kind, NONE, PAINT } from '../tree'
 
 
 // A row of cards in a view that scrolls, under a line of text.
@@ -92,7 +92,7 @@ function some(mut dice: Dice, easel: Easel, kind: Kind): u32 {
 }
 
 function change(mut dice: Dice, mut easel: Easel, id: usize) {
-  match (dice.of(9)) {
+  match (dice.of(10)) {
     0 => {
       const kind: Kind = dice.of(2) == 0 ? 'text' : 'view'
       easel.hover(some(mut dice, easel, kind))
@@ -105,6 +105,13 @@ function change(mut dice: Dice, mut easel: Easel, id: usize) {
       easel.tree.scrollX[slot] = max(insideW[slot] - w[slot], 0) * f32(dice.of(11)) / 10
       easel.tree.bars[slot] = f32(dice.of(3)) / 2
       easel.tree.news = true
+    },
+    9 => {
+      const kind: Kind = dice.of(2) == 0 ? 'input' : 'view'
+      const slot = some(mut dice, easel, kind)
+      for (const each of [easel.tree.focused, slot]) if (each != NONE) easel.tree.mark(each, PAINT)
+      easel.tree.focused = slot
+      easel.tree.ring = dice.of(2) == 0
     },
     4 => easel.width = 200 + f32(dice.of(300)),
     5 => {
