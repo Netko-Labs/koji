@@ -264,3 +264,30 @@ function shapeIn(
   }
   return true
 }
+
+test 'a word put together from its letters is the one HarfBuzz makes' {
+  let fonts = new Fonts()
+  let inks = new Inks()
+  let seed: u32 = 7
+  const kinds: [u32, bool, bool][] = [[400, false, false], [600, true, false], [400, false, true]]
+  for (const [weight, tabular, mono] of kinds) {
+    const font = fonts.choose(weight, false, mono, false)
+    const letters = fonts.lettersOf(font, tabular)
+    let cut: Cut = { font, tabular, size: 13, letters, inks: [] }
+    cut.inks.resize(LETTERS, BLANK)
+    let [ours, theirs]: [Line, Line] = [{}, {}]
+    for (const _ of 0..3000) {
+      let word: u8[] = []
+      for (const _ of 0..5) {
+        seed = seed.wrapMul(1664525).wrapAdd(1013904223)
+        word.push(u8(33 + (seed >> 16) % 94))
+      }
+      clear(mut ours)
+      clear(mut theirs)
+      if (!spell(word, 0, 5, mut cut, mut fonts, mut inks, mut ours)) continue
+      shape(word, 0, 5, mut cut, mut fonts, mut inks, mut theirs)
+      assert ours.inks == theirs.inks && abs(ours.pen - theirs.pen) < 0.001
+      for (const [i, pen] of ours.pens.entries()) assert abs(pen - theirs.pens[i]) < 0.001
+    }
+  }
+}

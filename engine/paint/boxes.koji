@@ -1,0 +1,137 @@
+// The shapes of a box: its shadows, its fill, its border and the ring around it.
+
+import { Edges, Look, Shadow, cuts } from '../look'
+import { BOX, SHADOW, Shape } from '../rim'
+import { NONE, Tree } from '../tree'
+import { edgeOf, faded, fillOf } from './colors'
+
+// Device pixels, whole ones, from the corner of the layer it is in.
+export type Box = { left: f32, top: f32, right: f32, bottom: f32 }
+
+// Logical pixels: how wide a ring is, how far out it lies, and how wide the band inside it is.
+const RING: f32 = 2
+const RING_OUT: f32 = 2
+const RING_GAP: f32 = 1.5
+const INPUT_EDGE: Edges = { top: 1, right: 1, bottom: 1, left: 1 }
+// How much of a corner is empty where it is round: what comes closer than that covers the border.
+const BEND: f32 = 0.3
+
+// As many device pixels as are nearest, and one at least.
+export function stroke(width: f32, scale: f32): f32 {
+  return width == 0 ? 0 : max(round(width * scale), 1)
+}
+
+// The border it can have at some time. In one shape with the box, unless what is in the box may cover it.
+type Border = { some: bool, over: bool, even: bool, width: Edges }
+
+function borderOf(tree: Tree, look: Look, slot: u32): Border {
+  const isInput = tree.kind[slot] == 'input'
+  const colors = look.borderColor | look.hoverBorderColor | look.pressedBorderColor | (isInput ? look.focusBorderColor : 0)
+  const width = isInput ? INPUT_EDGE : look.border
+  const { top, right, bottom, left } = width
+  if (colors == 0 || top + right + bottom + left == 0) return { some: false, over: false, even: true, width }
+  const even = top == right && right == bottom && bottom == left
+  const { padding, cornerRadius } = look
+  const near = min(min(padding.left, padding.right), min(padding.top, padding.bottom)) < cornerRadius * BEND
+  return { some: true, over: !even || !isInput && tree.first[slot] != NONE && (near || tree.spills[slot] && !cuts(look)), even, width }
+}
+
+export function grown(box: Box, by: f32): Box {
+  return { left: box.left - by, top: box.top - by, right: box.right + by, bottom: box.bottom + by }
+}
+
+// An empty shape where the box is, so that it can become one.
+export function blank(box: Box): Shape {
+  return { x: box.left, y: box.top, w: 0, h: 0 }
+}
+
+// What is behind all that is in it. How many shapes that is depends on what its look can become, not on what it is.
+export function behind(tree: Tree, look: Look, slot: u32, box: Box, fade: f32, scale: f32, mut out: Shape[]) {
+  for (const shadow of look.shadows) out.push(shade(shadow, box, look.cornerRadius, fade, scale))
+  const border = borderOf(tree, look, slot)
+  const framed = border.some && !border.over
+  if ((look.background | look.hoverBackground | look.pressedBackground) == 0 && !framed) return
+  const fill = faded(fillOf(tree, look, slot), fade)
+  const edge = framed ? faded(edgeOf(tree, look, slot), fade) : 0
+  if (fill == 0 && edge == 0) {
+    out.push(blank(box))
+    return
+  }
+  const width = edge == 0 ? 0 : stroke(border.width.left, scale)
+  out.push(boxed(box, look.cornerRadius * scale, fill, edge, width))
+}
+
+// What is in front of all that is in it.
+export function before(tree: Tree, looks: Look[], slot: u32, box: Box, fade: f32, scale: f32, mut out: Shape[]) {
+  const look = looks[tree.look[slot]]
+  const border = borderOf(tree, look, slot)
+  if (border.over) {
+    const edge = faded(edgeOf(tree, look, slot), fade)
+    if (border.even) {
+      out.push(edge == 0 ? blank(box) : boxed(box, look.cornerRadius * scale, 0, edge, stroke(border.width.left, scale)))
+    } else {
+      sides(box, border.width, edge, scale, mut out)
+    }
+  }
+  if (tree.ring && tree.focused == slot && tree.kind[slot] == 'view') ring(tree, looks, slot, box, fade, scale, mut out)
+}
+
+function boxed(box: Box, radius: f32, fill: u32, edge: u32, border: f32): Shape {
+  const { left, top, right, bottom } = box
+  return { x: left, y: top, w: right - left, h: bottom - top, fill, edge, radius, border, kind: BOX }
+}
+
+// A border that is not the same all around: a bar for each side.
+function sides(box: Box, width: Edges, color: u32, scale: f32, mut out: Shape[]) {
+  const { left, top, right, bottom } = box
+  const [up, down] = [stroke(width.top, scale), stroke(width.bottom, scale)]
+  const [near, far] = [stroke(width.left, scale), stroke(width.right, scale)]
+  if (up > 0) out.push(boxed({ left, top, right, bottom: top + up }, 0, color, 0, 0))
+  if (down > 0) out.push(boxed({ left, top: bottom - down, right, bottom }, 0, color, 0, 0))
+  if (near > 0) out.push(boxed({ left, top: top + up, right: left + near, bottom: bottom - down }, 0, color, 0, 0))
+  if (far > 0) out.push(boxed({ left: right - far, top: top + up, right, bottom: bottom - down }, 0, color, 0, 0))
+}
+
+// Its colours are those of the nearest view that says one.
+function ring(tree: Tree, looks: Look[], slot: u32, box: Box, fade: f32, scale: f32, mut out: Shape[]) {
+  const { cornerRadius } = looks[tree.look[slot]]
+  let around = slot
+  while (around != NONE && looks[tree.look[around]].focusRingColor == 0) around = tree.parent[around]
+  if (around == NONE) return
+  const { focusRingColor: color, focusRingGapColor: gap } = looks[tree.look[around]]
+  out.push(boxed(grown(box, round((RING + RING_OUT) * scale)), (cornerRadius + RING + RING_OUT) * scale, 0, faded(color, fade), stroke(RING, scale)))
+  if (gap == 0) return
+  out.push(boxed(grown(box, round(RING_OUT * scale)), (cornerRadius + RING_OUT) * scale, 0, faded(gap, fade), stroke(RING_GAP, scale)))
+}
+
+// It is cut out of what casts it, so that it never shows through that.
+function shade(shadow: Shadow, box: Box, radius: f32, fade: f32, scale: f32): Shape {
+  const { x, y, blur, spread, color } = shadow
+  const left = floor(box.left + (x - spread) * scale)
+  const top = floor(box.top + (y - spread) * scale)
+  const right = ceil(box.right + (x + spread) * scale)
+  const bottom = ceil(box.bottom + (y + spread) * scale)
+  if (right <= left || bottom <= top) return blank(box)
+  return {
+    x: left,
+    y: top,
+    w: right - left,
+    h: bottom - top,
+    fill: faded(color, fade),
+    edge: u32(box.right - box.left) | u32(box.bottom - box.top) << 16,
+    radius: radius * scale,
+    border: blur * scale,
+    u: u16.wrap(i32(box.left - left)),
+    v: u16.wrap(i32(box.top - top)),
+    kind: SHADOW,
+  }
+}
+
+// How far from a box any of its shapes can be, in logical pixels.
+export function reachOf(looks: Look[]): f32 {
+  let most = RING + RING_OUT
+  for (const look of looks) {
+    for (const { x, y, blur, spread } of look.shadows) most = max(most, max(abs(x), abs(y)) + spread + blur * 3 + 1)
+  }
+  return most
+}
