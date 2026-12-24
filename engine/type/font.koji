@@ -1,0 +1,142 @@
+// Which font words are set in, and what it says of the letters most words are made of.
+
+import { env, textAt } from 'std/env'
+import { Glyph, type_font, type_lines, type_mixing, type_name, type_open, type_other, type_shape } from '../rim'
+
+export const LETTERS: usize = 128
+const FIRST: usize = 32
+const SIDE: usize = 96
+
+// Of the letters of ASCII in one font: what each is alone, and what two of them side by side are. A word of
+// nothing but these is put together from here, which takes nanoseconds where HarfBuzz takes 2 µs.
+export type Letters = {
+  font: u32,
+  tabular: bool,
+  // Bit 0: its neighbours may change it. Bit 1: it may change its neighbours. Bit 2: it is not one glyph.
+  mixing: u8[],
+  glyph: u32[],
+  advance: f32[],
+  // How much closer the second is, in ems. NaN: not asked yet. Infinity: HarfBuzz has to see them.
+  beside: f32[],
+}
+
+// Ems above and below the line.
+export type Reach = { rise: f32, fall: f32 }
+
+export class Fonts {
+  letters: Letters[]
+  reaches: Reach[]
+  others: Map<[u32, u32], u32>
+  words: string
+  code: string
+  figures: string
+  glyphs: Glyph[]
+
+  // For words, code, or `display`: the cut for large type of the words' own family.
+  choose(weight: u32, italic: bool, mono: bool, display: bool): u32 {
+    if (this.words.length == 0) this.open()
+    const family = mono ? this.code : display ? this.figures : this.words
+    const font = type_font(`${family}\0`.bytes(), weight, u32(italic))
+    if (font < 0) panic(`there is no font for ${family}: fontconfig finds nothing`)
+    return u32(font)
+  }
+
+  private open() {
+    if (type_open() < 0) panic('FreeType does not start')
+    this.words = named('MIRIN_METAL_FONT') ?? familyOf('sans-serif') ?? 'sans-serif'
+    this.code = named('MIRIN_METAL_MONO_FONT') ?? 'monospace'
+    this.figures = named('MIRIN_METAL_DISPLAY_FONT') ?? familyOf(`${this.words} Display`) ?? this.words.clone()
+  }
+
+  reach(font: u32): Reach {
+    while (this.reaches.length <= usize(font)) {
+      let lines: f32[] = [0, 0, 0]
+      type_lines(u32(this.reaches.length), mut lines)
+      this.reaches.push({ rise: lines[0], fall: lines[1] })
+    }
+    return this.reaches[font]
+  }
+
+  // The place in `letters` of those of a font.
+  lettersOf(font: u32, tabular: bool): usize {
+    for (const [i, had] of this.letters.entries()) {
+      if (had.font == font && had.tabular == tabular) return i
+    }
+    let one: Letters = { font, tabular, mixing: [], glyph: [], advance: [], beside: [] }
+    one.mixing.resize(LETTERS, 0)
+    one.glyph.resize(LETTERS, 0)
+    one.advance.resize(LETTERS, 0)
+    one.beside.resize(SIDE * SIDE, NaN)
+    type_mixing(font, u32(tabular), mut one.mixing)
+    this.glyphs.resize(max(this.glyphs.length, 64), {})
+    for (const i of 0..LETTERS) {
+      if (i < FIRST || i == LETTERS - 1) {
+        one.mixing[i] = 4
+        continue
+      }
+      const count = type_shape(font, u32(tabular), [u8(i)], 1, mut this.glyphs, this.glyphs.length)
+      const { glyph, advance, x, y } = this.glyphs[0]
+      if (count != 1 || glyph == 0 || x != 0 || y != 0) one.mixing[i] = 4
+      one.glyph[i] = glyph
+      one.advance[i] = advance
+    }
+    this.letters.push(move one)
+    return this.letters.length - 1
+  }
+
+  // The font to take for a letter among words in another.
+  other(font: u32, letter: u32): u32 {
+    const had = this.others.get([font, letter])
+    if (had != null) return had
+    const found = type_other(font, letter)
+    const other = found < 0 ? font : u32(found)
+    this.others.set([font, letter], other)
+    return other
+  }
+}
+
+// The family a variable names, if there is one.
+function named(variable: string): string | null {
+  const name = env(variable)?.trim() ?? ''
+  return name.length > 0 ? familyOf(name) : null
+}
+
+// The name fontconfig has for a family, if it has it.
+function familyOf(name: string): string | null {
+  const font = type_font(`${name}\0`.bytes(), 400, 0)
+  return font < 0 ? null : textAt(type_name(u32(font)))
+}
+
+// Asks HarfBuzz what two letters do beside each other, once.
+export function learn(mut letters: Letters, first: usize, second: usize): f32 {
+  const at = (first - FIRST) * SIDE + second - FIRST
+  const [a, b] = [letters.mixing[first], letters.mixing[second]]
+  let nearer: f32 = Infinity
+  if (a < 4 && b < 4 && !(a & 1 != 0 && b != 0 || b & 1 != 0 && a != 0)) {
+    let glyphs: Glyph[] = []
+    glyphs.resize(8, {})
+    const count = type_shape(letters.font, u32(letters.tabular), [u8(first), u8(second)], 2, mut glyphs, 8)
+    const plain = count == 2
+      && glyphs[0].glyph == letters.glyph[first] && glyphs[1].glyph == letters.glyph[second]
+      && glyphs[0].x == 0 && glyphs[1].x == 0 && glyphs[0].y == 0 && glyphs[1].y == 0
+      && glyphs[1].advance == letters.advance[second]
+    if (plain) nearer = glyphs[0].advance - letters.advance[first]
+  }
+  letters.beside[at] = nearer
+  return nearer
+}
+
+// How much closer the second letter is, Infinity where they have to be shaped together, NaN where nobody knows.
+export function besides(letters: Letters, first: usize, second: usize): f32 {
+  return letters.beside[(first - FIRST) * SIDE + second - FIRST]
+}
+
+test 'two letters are what HarfBuzz makes of them, and a mix is left to it' {
+  let fonts = new Fonts()
+  const font = fonts.choose(400, false, false, false)
+  const at = fonts.lettersOf(font, false)
+  assert fonts.lettersOf(font, false) == at
+  const near = learn(mut fonts.letters[at], 84, 111)
+  assert near < 0 && besides(fonts.letters[at], 84, 111) == near
+  assert fonts.reach(font).rise > 0.5
+}

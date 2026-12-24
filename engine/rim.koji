@@ -2,8 +2,16 @@
 // side and says what each thing means.
 
 import './rim/window.c'
+import './rim/queue.c'
+import './rim/input.c'
+import './rim/protocols.c'
 import './rim/gpu.c'
+import './rim/pipeline.c'
+import './rim/shapes.c'
+import './rim/frame.c'
+import './rim/clip.c'
 import './rim/type.c'
+import './rim/fonts.c'
 import 'pkg:wayland-client'
 import 'pkg:xkbcommon'
 import 'pkg:vulkan'
@@ -71,7 +79,7 @@ export type Draw = {
   opacity: f32 = 1,
 }
 
-export type Glyph = { font: u32 = 0, glyph: u32 = 0, at: u32 = 0, x: f32 = 0, y: f32 = 0, advance: f32 = 0 }
+export type Glyph = { glyph: u32 = 0, at: u32 = 0, advance: f32 = 0, x: f32 = 0, y: f32 = 0 }
 export type Raster = { left: i32 = 0, top: i32 = 0, w: u32 = 0, h: u32 = 0 }
 
 export extern function rim_open(title: u8[], app: u8[], width: u32, height: u32): i32
@@ -90,6 +98,9 @@ export extern function rim_draw(draws: Draw[], count: usize, background: u32): i
 
 export extern function type_open(): i32
 export extern function type_font(family: u8[], weight: u32, italic: u32): i32
-export extern function type_lines(font: u32, size: f32, mut into: f32[])
-export extern function type_shape(font: u32, size: f32, tabular: u32, text: u8[], length: usize, mut into: Glyph[], room: usize): usize
+export extern function type_name(font: u32): usize
+export extern function type_other(font: u32, letter: u32): i32
+export extern function type_lines(font: u32, mut into: f32[])
+export extern function type_shape(font: u32, tabular: u32, text: u8[], length: usize, mut into: Glyph[], room: usize): usize
+export extern function type_mixing(font: u32, tabular: u32, mut into: u8[])
 export extern function type_raster(font: u32, glyph: u32, size: f32, shift: u32, mut about: Raster, mut into: u8[], room: usize): usize

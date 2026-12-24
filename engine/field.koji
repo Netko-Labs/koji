@@ -1,11 +1,18 @@
 // Text being typed in. The driver sets a field's value and somebody types in it, and neither loses what the
 // other did: "Two writers" in mirin's docs/metal.md.
 
+import { Step } from './field/edit'
 import { Look } from './look'
-import { Tree } from './tree'
-import { Type } from './type'
+import { NONE, PAINT, SIZED, Tree } from './tree'
+import { Style, Type } from './type'
+import { rebase } from './field/rebase'
+import { textHash } from 'std/fields'
 
-export type Mark = { x: f32, y: f32, w: f32, h: f32 }
+const BULLET = '•'
+// Texts the driver was told of and has not answered yet.
+const UNANSWERED: usize = 64
+
+export type Mark = { x: f32 = 0, y: f32 = 0, w: f32 = 0, h: f32 = 0 }
 
 export type Field = {
   slot: u32,
@@ -18,27 +25,167 @@ export type Field = {
   anchor: usize = 0,
   // ---- for whoever paints it: logical pixels from the corner of the element, set by `place` ----
   // What is seen of the text is cut to this.
-  box: Mark = { x: 0, y: 0, w: 0, h: 0 },
+  box: Mark = {},
   // Where `run` and `placeholder` begin. The first is already moved so that the caret is seen.
   x: f32 = 0,
   y: f32 = 0,
   hintX: f32 = 0,
   // The caret, and whether it shows, which blinks. Then what is selected, a box a line, under the text.
-  bar: Mark = { x: 0, y: 0, w: 0, h: 0 },
+  bar: Mark = {},
   lit: bool = false,
   marks: Mark[] = [],
+  // ---- its element says ----
+  style: Style = {},
+  multiline: bool = false,
+  readOnly: bool = false,
+  secure: bool = false,
+  submitOnEnter: bool = false,
+  hears: bool = false,
+  // ---- while it is edited ----
+  // What a drag has pressed, and by what it goes on: 1 a place, 2 a word, 3 a line.
+  held: [usize, usize] = [0, 0],
+  unit: u32 = 1,
+  // How far into a line up and down keep to.
+  goal: f32 | null = null,
+  // Whether the last thing done to it was typing.
+  typing: bool = false,
+  done: Step[] = [],
+  undone: Step[] = [],
+  // ---- between it and the driver ----
+  // The driver's last word, and what it was told since.
+  value: string = '',
+  revision: u32 = 0,
+  told: string[] = [],
+  // The hash of the text the driver takes the next change to be made on.
+  over: u32 | null = null,
 }
+
+// What the driver hears of a field: `text` was made on the text that has the hash `over`.
+export type Change = { slot: u32, text: string, over: u32 | null, hash: u32 }
 
 export class Fields {
   all: Field[]
+  spare: u32[]
+  // Typing that was done again to what the driver wrote.
+  changes: Change[]
+  // The first field that came with `autofocus` since somebody looked.
+  wants: u32 = NONE
 
   // A field comes, or the driver says its value again. Gives its place in `all`, for `tree.says`. `was` is
   // the place it had, or NONE. If it looks different now, it is marked in `tree`.
   set(mut tree: Tree, slot: u32, was: u32, value: string, placeholder: string, over: u32 | null, revision: u32, look: Look, mut type: Type): u32 {
-    panic('not written yet')
+    const at = was != NONE ? was : this.come(slot, value, revision)
+    if (was == NONE && look.autofocus && this.wants == NONE) this.wants = slot
+    const { size, weight, lineHeight, mono, display, tabular, italic } = look
+    const style = Style({ size, weight, lineHeight, mono, display, tabular, italic })
+    const changes = take(mut this.all[at], slot, value, placeholder, over, revision, style, look, mut tree, mut type)
+    if (changes) this.report(at)
+    return at
   }
 
   drop(field: u32) {
-    panic('not written yet')
+    this.all[field] = Field({ slot: NONE, run: NONE, placeholder: NONE })
+    this.spare.push(field)
   }
+
+  // Says that somebody changed the text, if the driver listens.
+  report(at: u32) {
+    if (const change = reported(mut this.all[at])) this.changes.push(change)
+  }
+
+  private come(slot: u32, value: string, revision: u32): u32 {
+    const caret = value.length
+    const field = Field({ slot, run: NONE, placeholder: NONE, text: value.clone(), caret, anchor: caret, value: value.clone(), revision })
+    if (const at = this.spare.pop()) {
+      this.all[at] = field
+      return at
+    }
+    this.all.push(field)
+    return u32(this.all.length) - 1
+  }
+}
+
+// Whether what was typed had to be done again, so that the driver has to hear of it.
+function take(
+  mut field: Field, slot: u32, value: string, placeholder: string, over: u32 | null, revision: u32, style: Style, look: Look,
+  mut tree: Tree, mut type: Type,
+): bool {
+  const { multiline, secure, readOnly, submitOnEnter, onChange: hears } = look
+  const wasHeard = field.hears
+  const again = field.revision != revision
+  field.slot = slot
+  field.style = style
+  field.multiline = multiline
+  field.secure = secure
+  field.readOnly = readOnly
+  field.submitOnEnter = submitOnEnter
+  field.hears = hears
+  field.revision = revision
+  let [reset, redone] = [false, false]
+  if (readOnly) {
+    field.told.clear()
+    reset = field.text != value || again
+  } else if (again || field.value != value) {
+    const own = over != null ? !again && over == textHash(value) : !again && value in field.told
+    if (own) {
+      while (field.told.length > 0) {
+        if (field.told.remove(0) == value) break
+      }
+    } else {
+      const known = over != null && hears ? knew(field, over) : null
+      if (known != null && known != field.text) {
+        const { text, caret } = rebase(known, field.text, field.caret, value)
+        write(mut field, text, caret)
+        redone = true
+      } else {
+        reset = true
+      }
+      field.told.clear()
+    }
+  }
+  if (reset) write(mut field, value, value.length)
+  if (field.value != value) field.value = value.clone()
+  if (!hears) field.over = null else if (reset || redone || !wasHeard) field.over = textHash(redone || reset ? value : field.text)
+  show(mut field, mut tree, mut type)
+  const hint = type.run(placeholder, style)
+  if (hint != field.placeholder) tree.mark(slot, PAINT)
+  field.placeholder = hint
+  return redone
+}
+
+// The text that the driver knew by this hash.
+function knew(field: Field, hash: u32): string | null {
+  for (const i of 0..field.told.length) {
+    const text = field.told[field.told.length - 1 - i]
+    if (textHash(text) == hash) return text.clone()
+  }
+  return textHash(field.value) == hash ? field.value.clone() : null
+}
+
+function write(mut field: Field, text: string, caret: usize) {
+  field.text = text.clone()
+  field.caret = caret
+  field.anchor = caret
+  field.typing = false
+  field.goal = null
+  field.done.clear()
+  field.undone.clear()
+}
+
+// Finds the run of what is in it now.
+export function show(mut field: Field, mut tree: Tree, mut type: Type) {
+  const run = field.secure ? type.run(BULLET.repeat(field.text.count()), field.style) : type.run(field.text, field.style)
+  if (run == field.run) return
+  field.run = run
+  tree.mark(field.slot, field.multiline ? SIZED | PAINT : PAINT)
+}
+
+function reported(mut field: Field): Change | null {
+  if (!field.hears) return null
+  const hash = textHash(field.text)
+  const over = field.over
+  field.over = hash
+  if (field.told.length == UNANSWERED) field.told.remove(0)
+  field.told.push(field.text.clone())
+  return Change({ slot: field.slot, text: field.text.clone(), over, hash })
 }

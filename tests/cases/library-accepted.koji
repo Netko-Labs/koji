@@ -354,3 +354,12 @@ test 'it' {
   const all = c.p?.q?.all ?? []
   assert all.length == 0
 }
+
+const TOP: u32 = 0xff52
+const BOTTOM: u32 = TOP + 2
+
+test 'a pattern can be a constant' {
+  const keys: u32[] = [TOP, 0xff54, 1, 2]
+  const names = keys.map(key => match (key) { TOP => 'top', BOTTOM | 1 => 'bottom', _ => '' })
+  assert names == ['top', 'bottom', 'bottom', '']
+}

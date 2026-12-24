@@ -67,7 +67,7 @@ test 'types' {
 }
 ```
 
-`match` has to cover everything. `T | null` is the only null there is, and it
+`match` has to cover everything, and a pattern can be a constant. `T | null` is the only null there is, and it
 narrows:
 
 ```koji

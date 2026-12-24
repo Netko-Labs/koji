@@ -1,0 +1,234 @@
+// Where a line may end: the rules of UAX #14 for the scripts that need no dictionary, on the classes below.
+// Left out: what it says of Hebrew hyphens, and of Hangul written in single jamo.
+
+export type Class =
+  | 'word'
+  | 'number'
+  | 'space'
+  | 'open'
+  | 'close'
+  | 'bracket'
+  | 'quote'
+  | 'exclaim'
+  | 'comma'
+  | 'slash'
+  | 'hyphen'
+  | 'after'
+  | 'before'
+  | 'dash'
+  | 'prefix'
+  | 'postfix'
+  | 'dots'
+  | 'small'
+  | 'ideograph'
+  | 'glue'
+  | 'joiner'
+  | 'mark'
+  | 'zero'
+  | 'flag'
+  | 'tone'
+  | 'none'
+
+export function classOf(letter: u32): Class {
+  if (letter < 0x80) return ascii(letter)
+  if (letter < 0x2000) return early(letter)
+  if (letter < 0x2e80) return sign(letter)
+  return match (letter) {
+    0x3000 => 'after',
+    0x3001..0x3003 => 'close',
+    0x3005 | 0x301c | 0x303b | 0x303c | 0x30a0 | 0x30fb..0x30ff | 0x309b..0x309f => 'small',
+    0x3008 | 0x300a | 0x300c | 0x300e | 0x3010 | 0x3014 | 0x3016 | 0x3018 | 0x301a | 0x301d => 'open',
+    0x3009 | 0x300b | 0x300d | 0x300f | 0x3011 | 0x3015 | 0x3017 | 0x3019 | 0x301b | 0x301e | 0x301f => 'close',
+    0x3041 | 0x3043 | 0x3045 | 0x3047 | 0x3049 | 0x3063 | 0x3083 | 0x3085 | 0x3087 | 0x308e => 'small',
+    0x30a1 | 0x30a3 | 0x30a5 | 0x30a7 | 0x30a9 | 0x30c3 | 0x30e3 | 0x30e5 | 0x30e7 | 0x30ee => 'small',
+    0x302a..0x3030 | 0x3099 | 0x309a | 0xfe00..0xfe10 | 0xfe20..0xfe30 | 0xe0100..0xe01f0 => 'mark',
+    0x2e80..0xa4d0 | 0xac00..0xd7a4 | 0xf900..0xfb00 => 'ideograph',
+    0xfeff => 'joiner',
+    0xff01 | 0xff1f => 'exclaim',
+    0xff08 | 0xff3b | 0xff5b | 0xff5f | 0xff62 => 'open',
+    0xff09 | 0xff0c | 0xff0e | 0xff3d | 0xff5d | 0xff60 | 0xff61 | 0xff63 | 0xff64 => 'close',
+    0xff1a | 0xff1b => 'small',
+    0xff02..0xff65 => 'ideograph',
+    0x1f1e6..0x1f200 => 'flag',
+    0x1f3fb..0x1f400 => 'tone',
+    0x1f000..0x1fb00 | 0x20000..0x3fffe => 'ideograph',
+    _ => 'word',
+  }
+}
+
+function ascii(letter: u32): Class {
+  return match (letter) {
+    48..58 => 'number',
+    65..91 | 97..123 => 'word',
+    32 => 'space',
+    33 | 63 => 'exclaim',
+    34 | 39 => 'quote',
+    36 | 43 | 92 => 'prefix',
+    37 => 'postfix',
+    40 | 91 | 123 => 'open',
+    41 | 93 => 'bracket',
+    125 => 'close',
+    44 | 46 | 58 | 59 => 'comma',
+    45 => 'hyphen',
+    47 => 'slash',
+    9 | 124 => 'after',
+    0..9 | 11..32 | 127 => 'mark',
+    _ => 'word',
+  }
+}
+
+// Letters with accents, Greek, Cyrillic, Hebrew, Arabic and the scripts of India: words, and what sits on them.
+function early(letter: u32): Class {
+  return match (letter) {
+    0xa0 => 'glue',
+    0xa1 | 0xbf => 'open',
+    0xa2 | 0xb0 => 'postfix',
+    0xa3..0xa6 | 0xb1 => 'prefix',
+    0xab | 0xbb => 'quote',
+    0xad => 'after',
+    0xb4 => 'before',
+    0x300..0x370 | 0x483..0x48a | 0x591..0x5be | 0x610..0x61b | 0x64b..0x660 | 0x670 => 'mark',
+    0x6d6..0x6dd | 0x6df..0x6e5 | 0x900..0x904 | 0x93a..0x93d | 0x93e..0x950 | 0x951..0x958 => 'mark',
+    0x660..0x66a | 0x6f0..0x6fa | 0x966..0x970 => 'number',
+    0x60c | 0x60d => 'comma',
+    0x61b..0x620 | 0x6d4 => 'exclaim',
+    0x66a => 'postfix',
+    0x964 | 0x965 | 0x1680 => 'after',
+    0x1ab0..0x1b00 | 0x1dc0..0x1e00 => 'mark',
+    _ => 'word',
+  }
+}
+
+function sign(letter: u32): Class {
+  return match (letter) {
+    0x2007 | 0x2011 | 0x202f => 'glue',
+    0x200b => 'zero',
+    0x200c | 0x200e | 0x200f | 0x202a..0x202f | 0x20d0..0x2100 => 'mark',
+    0x200d | 0x2060 => 'joiner',
+    0x2000..0x200b | 0x2010 | 0x2012 | 0x2013 | 0x2027 | 0x2056 | 0x2058..0x2060 => 'after',
+    0x2014 => 'dash',
+    0x2018 | 0x2019 | 0x201b..0x201e | 0x201f | 0x2039 | 0x203a => 'quote',
+    0x201a | 0x201e | 0x2045 | 0x207d | 0x208d | 0x2329 => 'open',
+    0x2046 | 0x207e | 0x208e | 0x232a => 'close',
+    0x2024..0x2027 => 'dots',
+    0x2030..0x2038 | 0x20a7 | 0x20b6 | 0x20bb | 0x2103 | 0x2109 => 'postfix',
+    0x203c | 0x203d | 0x2047..0x204a => 'small',
+    0x2044 => 'comma',
+    0x20a0..0x20d0 | 0x2116 | 0x2212 | 0x2213 => 'prefix',
+    0x231a | 0x231b | 0x23f0..0x23f4 | 0x2600..0x2604 | 0x2614 | 0x2615 | 0x2618 | 0x261a..0x2620 => 'ideograph',
+    0x2639..0x263c | 0x2668 | 0x267f | 0x26bd..0x26c9 | 0x26cd | 0x26cf..0x26d2 | 0x26d3 | 0x26d4 => 'ideograph',
+    0x26d8 | 0x26d9 | 0x26dc | 0x26df..0x26e2 | 0x26ea | 0x26f1..0x26f6 | 0x26f7..0x26fb => 'ideograph',
+    0x26fd..0x2705 | 0x2708..0x270e | 0x2764 => 'ideograph',
+    _ => 'word',
+  }
+}
+
+export class Breaks {
+  last: Class = 'none'
+  spaced: bool = false
+  // How many flags' halves there are right before.
+  flags: u32 = 0
+
+  start() {
+    this.last = 'none'
+    this.spaced = false
+    this.flags = 0
+  }
+
+  // Whether a line may end in front of the next letter, given its class. Ask of one after the other.
+  next(kind: Class): bool {
+    if (kind == 'space') {
+      this.spaced = true
+      return false
+    }
+    if (kind == 'mark' && this.last != 'none' && !this.spaced && this.last != 'zero') return false
+    const found: Class = kind == 'mark' ? 'word' : kind
+    const may = this.last != 'none' && this.parts(found)
+    this.flags = found == 'flag' && !this.spaced ? this.flags + 1 : u32(found == 'flag')
+    this.last = found
+    this.spaced = false
+    return may
+  }
+
+  // 'joiner' stands for two: U+200D holds on to what is after it, and U+2060 to both sides.
+  private parts(kind: Class): bool {
+    const { last, spaced } = this
+    if (kind == 'zero') return false
+    if (last == 'zero') return true
+    if (kind == 'joiner') return spaced
+    if (kind == 'close' || kind == 'bracket' || kind == 'exclaim' || kind == 'comma' || kind == 'slash') return false
+    if (last == 'open') return false
+    if (last == 'quote' && kind == 'open') return false
+    if ((last == 'close' || last == 'bracket') && kind == 'small') return false
+    if (last == 'dash' && kind == 'dash') return false
+    if (spaced) return true
+    if (last == 'joiner' || last == 'glue' || kind == 'quote' || last == 'quote') return false
+    if (kind == 'glue') return last == 'after' || last == 'hyphen'
+    if (kind == 'after' || kind == 'hyphen' || kind == 'small' || kind == 'dots' || last == 'before') return false
+    return !match (last) {
+      'word' => kind == 'word' || kind == 'number' || kind == 'prefix' || kind == 'postfix' || kind == 'open',
+      'number' => (
+        kind == 'word' || kind == 'number' || kind == 'prefix' || kind == 'postfix' || kind == 'open'
+      ),
+      'prefix' => kind == 'word' || kind == 'number' || kind == 'open' || kind == 'ideograph' || kind == 'tone',
+      'postfix' => kind == 'word' || kind == 'number' || kind == 'open',
+      'comma' => kind == 'word' || kind == 'number',
+      'hyphen' | 'slash' => kind == 'number',
+      'close' => kind == 'prefix' || kind == 'postfix',
+      'bracket' => kind == 'word' || kind == 'number' || kind == 'prefix' || kind == 'postfix',
+      'ideograph' => kind == 'postfix' || kind == 'tone',
+      'tone' => kind == 'postfix',
+      'flag' => kind == 'flag' && this.flags % 2 == 1,
+      _ => false,
+    }
+  }
+}
+
+// The letter that begins at a byte, and how many bytes it has.
+export function letterAt(bytes: u8[], at: usize): [u32, usize] {
+  const first = u32(bytes[at])
+  if (first < 0x80) return [first, 1]
+  const second = u32(bytes[at + 1]) & 0x3f
+  if (first < 0xe0) return [(first & 0x1f) << 6 | second, 2]
+  const third = u32(bytes[at + 2]) & 0x3f
+  if (first < 0xf0) return [(first & 0x0f) << 12 | second << 6 | third, 3]
+  return [(first & 0x07) << 18 | second << 12 | third << 6 | u32(bytes[at + 3]) & 0x3f, 4]
+}
+
+// The bytes a line may end in front of.
+function breaksOf(text: string): usize[] {
+  const bytes = text.bytes()
+  let breaks = new Breaks()
+  let all: usize[] = []
+  let at: usize = 0
+  while (at < bytes.length) {
+    const [letter, size] = letterAt(bytes, at)
+    if (breaks.next(classOf(letter))) all.push(at)
+    at += size
+  }
+  return all
+}
+
+test 'lines end at spaces, after hyphens, and between ideographs' {
+  assert breaksOf('').isEmpty() && breaksOf('word').isEmpty()
+  assert breaksOf('a big  day') == [2, 7]
+  assert breaksOf('well-known fact') == [5, 11]
+  assert breaksOf('-1 and x-1') == [3, 7]
+  assert breaksOf('日本語') == [3, 6]
+  assert breaksOf('「日本」。語') == [6, 15]
+}
+
+test 'they do not end before what closes, or after what opens' {
+  assert breaksOf('go (now) !') == [3]
+  assert breaksOf('"a b" c') == [3, 6]
+  assert breaksOf('3.50 € 50% $5') == [5, 9, 13]
+  assert breaksOf('a/b c') == [2, 4]
+  assert breaksOf('1/2 a… b') == [4, 9]
+}
+
+test 'accents, joined emoji and flags stay whole' {
+  assert breaksOf('e\u{301}t e\u{301}') == [5]
+  assert breaksOf('👩\u{200d}💻👍🏽') == [11]
+  assert breaksOf('🇪🇸🇯🇵') == [8]
+  assert breaksOf('10\u{a0}km a') == [7]
+}

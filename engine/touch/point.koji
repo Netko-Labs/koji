@@ -1,0 +1,225 @@
+// The pointer: what it is over, what it presses, what it scrolls.
+
+import { Engine } from '../engine'
+import { drag, press as pressText } from '../field/edit'
+import { nearest } from '../field/place'
+import { Look } from '../look'
+import { SHIFT } from '../rim'
+import { Told } from '../tell'
+import { NONE, PAINT } from '../tree'
+import { barsAt, dragBar, pressBar, showBar } from './bars'
+import { focus } from './focus'
+import { corner, spilling, under } from './under'
+
+const LEFT_BUTTON: u32 = 1
+const RIGHT_BUTTON: u32 = 2
+// Presses this near to each other, in milliseconds and pixels, are one more click.
+const AGAIN: u32 = 400
+const STILL: f32 = 5
+// What a driver takes a line of a wheel to be.
+const LINE: f32 = 26
+
+// The innermost of `slot` and what is around it whose look says so.
+export function around(engine: Engine, slot: u32, says: (look: Look) => bool): u32 {
+  let at = slot
+  while (at != NONE && !says(engine.lookOf(at))) at = engine.tree.parent[at]
+  return at
+}
+
+function changesOver(look: Look): bool {
+  return (look.hoverBackground | look.hoverBorderColor | look.hoverColor) != 0
+}
+
+function changesPressed(look: Look): bool {
+  return (look.pressedBackground | look.pressedBorderColor) != 0
+}
+
+// Finds what is under the pointer again, and does what follows if it is something else.
+export function point(mut engine: Engine) {
+  const { x, y, here } = engine.touch
+  if (engine.touch.stale) {
+    spilling(engine.tree, engine.reader.looks, mut engine.touch.spills)
+    engine.touch.stale = false
+  }
+  const root = engine.tree.root
+  const found = here && root != NONE ? under(engine.tree, engine.reader.looks, engine.touch.spills, root, x, y) : NONE
+  const was = engine.tree.hovered
+  if (found != was) {
+    engine.tree.hovered = found
+    shade(mut engine, was, found, changesOver)
+    shade(mut engine, found, was, changesOver)
+  }
+  tellHover(mut engine, found)
+  const pressable = around(engine, found, look => look.onPress)
+  engine.touch.cursor = found == NONE ? 0 : engine.tree.kind[found] == 'input' ? 2 : pressable != NONE ? 1 : 0
+}
+
+// Has those drawn again that `from` was in and `to` is not.
+function shade(mut engine: Engine, from: u32, to: u32, says: (look: Look) => bool) {
+  let at = from
+  while (at != NONE && !engine.tree.holds(at, to)) {
+    if (says(engine.lookOf(at))) engine.tree.mark(at, PAINT)
+    at = engine.tree.parent[at]
+  }
+}
+
+function tellHover(mut engine: Engine, found: u32) {
+  for (const id of engine.touch.hovering.clone()) {
+    const slot = engine.tree.at(id)
+    if (slot != NONE && engine.tree.holds(slot, found) && engine.lookOf(slot).onHover) continue
+    engine.touch.hovering = [other for other of engine.touch.hovering if other != id]
+    if (slot != NONE) engine.touch.told.push(about(engine, { what: 'hover' }, slot))
+  }
+  let at = around(engine, found, look => look.onHover)
+  while (at != NONE) {
+    const id = engine.tree.id[at]
+    if (!(id in engine.touch.hovering)) {
+      engine.touch.hovering.push(id)
+      engine.touch.told.push(about(engine, { what: 'hover', on: true }, at))
+    }
+    at = around(engine, engine.tree.parent[at], look => look.onHover)
+  }
+}
+
+// What is told, with the element that it is about and where that is.
+export function about(engine: Engine, told: Told, slot: u32): Told {
+  const { x, y } = corner(engine.tree, slot)
+  let all = told.clone()
+  all.node = engine.tree.id[slot]
+  all.left = x
+  all.top = y
+  all.w = engine.tree.w[slot]
+  all.h = engine.tree.h[slot]
+  return all
+}
+
+function tellPointer(mut engine: Engine, id: u32, phase: string, mods: u32) {
+  const slot = engine.tree.at(id)
+  if (slot == NONE) return
+  const { x, y } = engine.touch
+  engine.touch.told.push(about(engine, { what: 'pointer', text: phase.clone(), x, y, mods }, slot))
+}
+
+export function moves(mut engine: Engine, mods: u32, now: f64) {
+  engine.touch.here = true
+  if (engine.touch.held != 0) {
+    dragBar(mut engine, now)
+    return
+  }
+  if (engine.touch.selecting != 0) selectTo(mut engine, now)
+  if (engine.touch.dragged != 0) tellPointer(mut engine, engine.touch.dragged, 'move', mods)
+  point(mut engine)
+  barsAt(mut engine, now)
+}
+
+export function press(mut engine: Engine, button: u32, mods: u32, millis: u32, now: f64) {
+  engine.touch.here = true
+  point(mut engine)
+  if (button == LEFT_BUTTON && pressBar(mut engine, now)) return
+  const { x, y, pressX, pressY, pressedAt } = engine.touch
+  const hit = engine.tree.hovered
+  if (button == RIGHT_BUTTON) {
+    const menu = around(engine, hit, look => look.onContextMenu)
+    if (menu != NONE) engine.touch.told.push(about(engine, { what: 'contextmenu', x, y, mods }, menu))
+  }
+  if (button != LEFT_BUTTON) return
+  const near = abs(x - pressX) < STILL && abs(y - pressY) < STILL && millis.wrapSub(pressedAt) < AGAIN
+  engine.touch.clicks = near ? engine.touch.clicks + 1 : 1
+  engine.touch.pressedAt = millis
+  engine.touch.pressX = x
+  engine.touch.pressY = y
+  engine.tree.pressed = hit
+  shade(mut engine, hit, NONE, changesPressed)
+
+  const isField = hit != NONE && engine.tree.kind[hit] == 'input'
+  const target = isField ? hit : around(engine, hit, look => look.onKeyDown)
+  focus(mut engine, target, false, now)
+  if (isField) {
+    engine.touch.selecting = engine.tree.id[hit]
+    const at = byteAt(mut engine, hit)
+    pressText(mut engine.fields.all[engine.tree.says[hit]], at, engine.touch.clicks, mods & SHIFT != 0)
+    engine.tree.mark(hit, PAINT)
+    engine.touch.since = now
+  }
+  const claim = around(engine, hit, look => look.onPress)
+  engine.touch.claim = claim == NONE ? 0 : engine.tree.id[claim]
+  const dragged = around(engine, hit, look => look.onPointer)
+  engine.touch.dragged = dragged == NONE ? 0 : engine.tree.id[dragged]
+  if (dragged != NONE) tellPointer(mut engine, engine.touch.dragged, 'down', mods)
+}
+
+export function release(mut engine: Engine, button: u32, mods: u32, now: f64) {
+  if (button != LEFT_BUTTON) return
+  if (engine.touch.held != 0) {
+    engine.touch.held = 0
+    barsAt(mut engine, now)
+  }
+  point(mut engine)
+  if (engine.touch.selecting != 0) selectTo(mut engine, now)
+  engine.touch.selecting = 0
+  const pressed = engine.tree.pressed
+  engine.tree.pressed = NONE
+  shade(mut engine, pressed, NONE, changesPressed)
+  if (engine.touch.dragged != 0) tellPointer(mut engine, engine.touch.dragged, 'up', mods)
+  engine.touch.dragged = 0
+  const claim = engine.touch.claim == 0 ? NONE : engine.tree.at(engine.touch.claim)
+  engine.touch.claim = 0
+  if (claim != NONE && engine.tree.holds(claim, engine.tree.hovered)) {
+    engine.touch.told.push(about(engine, { what: 'press', mods }, claim))
+  }
+}
+
+function byteAt(mut engine: Engine, slot: u32): usize {
+  const { x, y } = corner(engine.tree, slot)
+  return nearest(engine.fields.all[engine.tree.says[slot]], engine.touch.x - x, engine.touch.y - y, mut engine.type)
+}
+
+function selectTo(mut engine: Engine, now: f64) {
+  const slot = engine.tree.at(engine.touch.selecting)
+  if (slot == NONE) return
+  const at = byteAt(mut engine, slot)
+  const says = engine.tree.says[slot]
+  const { caret, anchor } = engine.fields.all[says]
+  drag(mut engine.fields.all[says], at)
+  const is = engine.fields.all[says]
+  if (is.caret == caret && is.anchor == anchor) return
+  engine.tree.mark(slot, PAINT)
+  engine.touch.since = now
+}
+
+// Each way goes to the innermost view that can still move that way.
+export function wheel(mut engine: Engine, x: f32, y: f32, now: f64) {
+  engine.touch.here = true
+  point(mut engine)
+  const hit = engine.tree.hovered
+  const hears = around(engine, hit, look => look.onWheel)
+  if (hears != NONE) engine.touch.told.push({ what: 'wheel', node: engine.tree.id[hears], x: -x / LINE, y: -y / LINE })
+  let [left, down] = [x, y]
+  let at = hit
+  while (at != NONE && (left != 0 || down != 0)) {
+    const { scroll, scrollX } = engine.lookOf(at)
+    const wasX = engine.tree.scrollX[at]
+    const wasY = engine.tree.scrollY[at]
+    if (scrollTo(mut engine, at, scrollX ? wasX + left : wasX, scroll ? wasY + down : wasY, now)) {
+      if (engine.tree.scrollX[at] != wasX) left = 0
+      if (engine.tree.scrollY[at] != wasY) down = 0
+    }
+    at = engine.tree.parent[at]
+  }
+}
+
+// Whether it moved: it stays where there is something to see.
+export function scrollTo(mut engine: Engine, slot: u32, x: f32, y: f32, now: f64): bool {
+  const { scroll, scrollX } = engine.lookOf(slot)
+  const farX = scrollX ? max(engine.tree.insideW[slot] - engine.tree.w[slot], 0) : 0
+  const farY = scroll ? max(engine.tree.insideH[slot] - engine.tree.h[slot], 0) : 0
+  const [toX, toY] = [max(min(x, farX), 0), max(min(y, farY), 0)]
+  if (toX == engine.tree.scrollX[slot] && toY == engine.tree.scrollY[slot]) return false
+  engine.tree.scrollX[slot] = toX
+  engine.tree.scrollY[slot] = toY
+  engine.tree.news = true
+  const id = engine.tree.id[slot]
+  if (!(id in engine.touch.scrolled)) engine.touch.scrolled.push(id)
+  showBar(mut engine, slot, now)
+  return true
+}

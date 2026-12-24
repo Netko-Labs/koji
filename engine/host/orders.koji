@@ -1,0 +1,31 @@
+// What a driver asks for besides a tree: to scroll, to move the keyboard.
+
+import { Engine } from '../engine'
+import { focus, reveal } from '../touch/focus'
+import { scrollTo } from '../touch/point'
+import { NONE } from '../tree'
+import { Json } from 'std/json'
+
+// Does what a line asks. What it does not know, it says once.
+export function obey(mut engine: Engine, line: string, now: f64) {
+  const order = Json.of(line)
+  const name = order.names().at(0) ?? ''
+  const id: u32 = (order.text(`${name}.id`) ?? '').parse() ?? 0
+  const slot = id == 0 ? NONE : engine.tree.at(id)
+  match (name) {
+    'scrollTo' => {
+      if (slot == NONE) return
+      const x = order.number(`${name}.x`) ?? engine.tree.scrollX[slot]
+      const y = order.number(`${name}.y`) ?? engine.tree.scrollY[slot]
+      scrollTo(mut engine, slot, x, y, now)
+    },
+    'scrollIntoView' => { if (slot != NONE) reveal(mut engine, slot, now) },
+    'focus' => { if (slot != NONE) focus(mut engine, slot, order.flag('focus.visible') ?? engine.touch.keyed, now) },
+    'blur' => { if (slot != NONE && engine.tree.focused == slot) focus(mut engine, NONE, false, now) },
+    _ => {
+      if (name in engine.touch.unknown) return
+      engine.touch.unknown.push(name.clone())
+      console.error(`koji-host: it does not know "${name}"`)
+    },
+  }
+}

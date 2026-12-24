@@ -1,0 +1,266 @@
+// A text as glyphs on one long line: cut where a line may end, and each piece shaped by itself, as mirin's host
+// does it. So nothing is kerned over a space, and a piece has the same shapes wherever it is.
+
+import { Glyph, type_shape } from '../rim'
+import { Breaks, classOf, letterAt } from './breaks'
+import { Fonts, LETTERS, Letters, Reach, besides, learn } from './font'
+import { BLANK, Inks } from './ink'
+
+// Kept with the byte a glyph stands for: a line may end in front of it, or it is a line feed.
+export const MAY: u32 = 1 << 31
+export const FEED: u32 = 1 << 30
+export const BYTE: u32 = FEED - 1
+
+const NEWLINE: u32 = 10
+const SPACE: u32 = 32
+const TAB: u32 = 9
+const ZERO: usize = 48
+const TAB_STOP: f32 = 4
+// A sum of advances is never exact: what is this near to a stop is on it.
+const ON_STOP: f32 = 0.01
+
+// A font at a size.
+export type Cut = {
+  font: u32,
+  tabular: bool,
+  size: f32,
+  letters: usize,
+  // The ink of each letter of ASCII, once it was seen.
+  inks: u32[],
+}
+
+export type Line = {
+  pens: f32[] = [],
+  inks: u32[] = [],
+  bytes: u32[] = [],
+  pen: f32 = 0,
+  // The widest line so far, and how many have ended.
+  widest: f32 = 0,
+  ended: u32 = 0,
+  // Of the fonts in it, in ems.
+  reach: Reach = { rise: 0, fall: 0 },
+  // What the next glyph's byte is marked with.
+  mark: u32 = 0,
+}
+
+export function clear(mut line: Line) {
+  line.pens.clear()
+  line.inks.clear()
+  line.bytes.clear()
+  line.pen = 0
+  line.widest = 0
+  line.ended = 0
+  line.reach = { rise: 0, fall: 0 }
+  line.mark = 0
+}
+
+function put(mut line: Line, ink: u32, byte: usize, at: f32) {
+  line.pens.push(at)
+  line.inks.push(ink)
+  line.bytes.push(u32(byte) | line.mark)
+  line.mark = 0
+}
+
+function widen(mut reach: Reach, by: Reach) {
+  reach.rise = max(reach.rise, by.rise)
+  reach.fall = max(reach.fall, by.fall)
+}
+
+export function isSpace(letter: u32): bool {
+  return match (letter) {
+    9 | 32 | 0x1680 | 0x2000..0x2007 | 0x2008..0x200b | 0x205f | 0x3000 => true,
+    _ => false,
+  }
+}
+
+// Sets a text on `line`.
+export function setText(text: string, mut cut: Cut, mut fonts: Fonts, mut inks: Inks, mut line: Line) {
+  const bytes = text.bytes()
+  let breaks = new Breaks()
+  let from: usize = 0
+  let at: usize = 0
+  while (at < bytes.length) {
+    const [letter, size] = letterAt(bytes, at)
+    if (letter == NEWLINE) {
+      setPiece(bytes, from, at, mut cut, mut fonts, mut inks, mut line)
+      line.widest = max(line.widest, line.pen)
+      line.ended += 1
+      line.mark = FEED
+      put(mut line, BLANK, at, line.pen)
+      line.pen = 0
+      breaks.start()
+      from = at + size
+    } else if (isSpace(letter)) {
+      setPiece(bytes, from, at, mut cut, mut fonts, mut inks, mut line)
+      setSpace(letter, bytes, at, size, mut cut, mut fonts, mut inks, mut line)
+      breaks.next('space')
+      from = at + size
+    } else if (breaks.next(classOf(letter)) && (from == at || !joins(bytes, at, letter, cut, fonts))) {
+      setPiece(bytes, from, at, mut cut, mut fonts, mut inks, mut line)
+      line.mark = line.mark | MAY
+      from = at
+    }
+    at += size
+  }
+  setPiece(bytes, from, bytes.length, mut cut, mut fonts, mut inks, mut line)
+  line.widest = max(line.widest, line.pen)
+  if (line.reach.rise == 0) line.reach = fonts.reach(cut.font)
+}
+
+// Two signs that the font draws as one, or otherwise than each alone (`=>` in fonts for code), are not cut
+// apart, though a line may end between them.
+function joins(bytes: u8[], at: usize, letter: u32, cut: Cut, fonts: Fonts): bool {
+  const before = usize(bytes[at - 1])
+  if (before >= LETTERS || letter >= u32(LETTERS)) return false
+  const letters = fonts.letters[cut.letters]
+  if (letters.mixing[before] & 3 == 0 || letters.mixing[letter] & 3 == 0) return false
+  let glyphs: Glyph[] = [{}, {}, {}, {}]
+  const count = type_shape(cut.font, u32(cut.tabular), bytes[at - 1:at + 1], 2, mut glyphs, 4)
+  return count != 2 || glyphs[0].glyph != letters.glyph[before] || glyphs[1].glyph != letters.glyph[letter]
+}
+
+function setSpace(
+  letter: u32,
+  bytes: u8[],
+  at: usize,
+  size: usize,
+  mut cut: Cut,
+  mut fonts: Fonts,
+  mut inks: Inks,
+  mut line: Line,
+) {
+  const letters = fonts.letters[cut.letters]
+  if (letter == SPACE) {
+    put(mut line, BLANK, at, line.pen)
+    line.pen += cut.size * letters.advance[SPACE]
+    widen(mut line.reach, fonts.reach(cut.font))
+  } else if (letter == TAB) {
+    put(mut line, BLANK, at, line.pen)
+    const stop = cut.size * letters.advance[ZERO] * TAB_STOP
+    if (stop > 0) line.pen = (floor((line.pen + ON_STOP) / stop) + 1) * stop
+  } else {
+    shape(bytes, at, at + size, mut cut, mut fonts, mut inks, mut line)
+  }
+}
+
+function setPiece(
+  bytes: u8[],
+  from: usize,
+  to: usize,
+  mut cut: Cut,
+  mut fonts: Fonts,
+  mut inks: Inks,
+  mut line: Line,
+) {
+  if (from == to) return
+  if (!spell(bytes, from, to, mut cut, mut fonts, mut inks, mut line)) {
+    shape(bytes, from, to, mut cut, mut fonts, mut inks, mut line)
+  }
+}
+
+// Puts a piece together from what is known of its letters. False, and nothing done, if that is not enough.
+function spell(
+  bytes: u8[],
+  from: usize,
+  to: usize,
+  mut cut: Cut,
+  mut fonts: Fonts,
+  mut inks: Inks,
+  mut line: Line,
+): bool {
+  const count = line.pens.length
+  const [start, mark] = [line.pen, line.mark]
+  let before = usize(bytes[from])
+  if (before >= LETTERS || fonts.letters[cut.letters].mixing[before] >= 4) return false
+  put(mut line, inkOf(before, mut cut, fonts, mut inks), from, line.pen)
+  for (const at of from + 1..to) {
+    const next = usize(bytes[at])
+    let nearer: f32 = Infinity
+    if (next < LETTERS) {
+      nearer = besides(fonts.letters[cut.letters], before, next)
+      if (nearer != nearer) nearer = learn(mut fonts.letters[cut.letters], before, next)
+    }
+    if (nearer == Infinity) {
+      line.pens.truncate(count)
+      line.inks.truncate(count)
+      line.bytes.truncate(count)
+      line.pen = start
+      line.mark = mark
+      return false
+    }
+    line.pen += cut.size * (fonts.letters[cut.letters].advance[before] + nearer)
+    put(mut line, inkOf(next, mut cut, fonts, mut inks), at, line.pen)
+    before = next
+  }
+  line.pen += cut.size * fonts.letters[cut.letters].advance[before]
+  widen(mut line.reach, fonts.reach(cut.font))
+  return true
+}
+
+function inkOf(letter: usize, mut cut: Cut, fonts: Fonts, mut inks: Inks): u32 {
+  const had = cut.inks[letter]
+  if (had != BLANK) return had
+  const ink = inks.of(cut.font, fonts.letters[cut.letters].glyph[letter], cut.size)
+  cut.inks[letter] = ink
+  return ink
+}
+
+// Has HarfBuzz shape a piece, in as many fonts as its letters need.
+function shape(
+  bytes: u8[],
+  from: usize,
+  to: usize,
+  mut cut: Cut,
+  mut fonts: Fonts,
+  mut inks: Inks,
+  mut line: Line,
+) {
+  if (shapeIn(cut.font, false, bytes, from, to, cut, mut fonts, mut inks, mut line)) return
+  let start = from
+  let font = cut.font
+  let at = from
+  while (at < to) {
+    const [letter, size] = letterAt(bytes, at)
+    const kind = classOf(letter)
+    // What sits on a letter or holds two together goes with the font of the letter.
+    if (at == from || kind != 'mark' && kind != 'joiner' && kind != 'tone') {
+      const other = fonts.other(cut.font, letter)
+      if (other != font) {
+        if (at > start) shapeIn(font, true, bytes, start, at, cut, mut fonts, mut inks, mut line)
+        start = at
+        font = other
+      }
+    }
+    at += size
+  }
+  shapeIn(font, true, bytes, start, to, cut, mut fonts, mut inks, mut line)
+}
+
+// Unless it has to do with this font: false, and nothing done, if a letter is missing.
+function shapeIn(
+  font: u32,
+  has_to: bool,
+  bytes: u8[],
+  from: usize,
+  to: usize,
+  cut: Cut,
+  mut fonts: Fonts,
+  mut inks: Inks,
+  mut line: Line,
+): bool {
+  const length = to - from
+  fonts.glyphs.resize(max(fonts.glyphs.length, length * 4), {})
+  const count = type_shape(font, u32(cut.tabular), bytes[from:to], length, mut fonts.glyphs, fonts.glyphs.length)
+  if (!has_to) {
+    for (const glyph of fonts.glyphs[:count]) {
+      if (glyph.glyph == 0) return false
+    }
+  }
+  widen(mut line.reach, fonts.reach(font))
+  for (const glyph of fonts.glyphs[:count]) {
+    const ink = inks.of(font, glyph.glyph, cut.size, cut.size * glyph.y)
+    put(mut line, ink, from + usize(glyph.at), line.pen + cut.size * glyph.x)
+    line.pen += cut.size * glyph.advance
+  }
+  return true
+}
