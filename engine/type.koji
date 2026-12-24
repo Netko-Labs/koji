@@ -3,10 +3,10 @@
 
 import { GLYPH, Shape } from './rim'
 import { TextAlign } from 'std/tags'
-import { letterAt } from './type/breaks'
+import { isTrimmed, letterAt } from './type/breaks'
 import { caretOf, nearestOf } from './type/caret'
 import { Fonts, LETTERS } from './type/font'
-import { BLANK, Inks } from './type/ink'
+import { BLANK, Inks, whole } from './type/ink'
 import { Run, Runs, tagOf } from './type/runs'
 import { Cut, Line, clear, setText } from './type/words'
 import { Row, aside, byteAt, lastOn, leastOf, rowOf, rowsOf } from './type/wrap'
@@ -259,6 +259,15 @@ export class Type {
 
   // The run to show in place of one that is too long: as much of it as fits, and ….
   private fit(run: u32, width: f32): u32 {
+    const { cutAt, cutTo } = this.runs.all[run]
+    if (cutAt == width) return cutTo
+    const shown = this.shorten(run, width)
+    this.runs.all[run].cutAt = width
+    this.runs.all[run].cutTo = shown
+    return shown
+  }
+
+  private shorten(run: u32, width: f32): u32 {
     const { style, width: wide } = this.runs.all[run]
     const set = usize(style)
     const most = width + SLACK
@@ -284,14 +293,4 @@ export class Type {
   private wide(text: string, set: usize): f32 {
     return this.runs.all[this.runIn(text, set)].width
   }
-}
-
-// What is taken off before the …: spaces, and the signs of ASCII.
-function isTrimmed(byte: u8): bool {
-  return byte <= 47 || 58 <= byte <= 64 || 91 <= byte <= 96 || 123 <= byte <= 126
-}
-
-// The nearest whole number, and of a half the one nearer to 0, as in mirin's host.
-function whole(x: f32): f32 {
-  return x < 0 ? floor(x + 0.5) : ceil(x - 0.5)
 }

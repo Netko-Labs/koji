@@ -1,5 +1,5 @@
-// What words cost: `koji run engine/type/measure.koji`. With `ONLY` in the environment one part is done over and
-// over, for a tool that counts.
+// What words cost: `koji run engine/type/measure.koji`. For a tool that counts, `ONLY` in the environment ends
+// it early (open, texts, fresh, inked) or does one part of the rest (same, mixed, draw, room).
 
 import { env } from 'std/env'
 import { now } from 'std/time'
@@ -36,14 +36,17 @@ function main() {
   type.run('a', { size: 11, lineHeight: 15 })
   const opened = now()
   const only = env('ONLY') ?? ''
+  if (only == 'open') return
   const texts = textsOf(0)
   let back = textsOf(0)
   back.reverse()
+  if (only == 'texts') return
   let shapes: Shape[] = []
 
   const before = now()
   ask(mut type, texts)
   const fresh = now()
+  if (only == 'fresh') return
   if (only == '' || only == 'same') {
     for (const _ of 0..ROUNDS) ask(mut type, texts)
   }

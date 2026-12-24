@@ -1,0 +1,43 @@
+// What words cost that are cut short, wrapped, or in other letters than ASCII's.
+
+import { now } from 'std/time'
+import { Shape } from '../rim'
+import { Type } from '../type'
+
+function main() {
+  let type = new Type()
+  let texts: string[] = []
+  let cjk: string[] = []
+  let euro: string[] = []
+  for (const i of 0..2000) {
+    texts.push(`Quarterly planning notes number ${i} with more behind it`)
+    cjk.push(`記録 ${i} 日本語`)
+    euro.push(`Größe ${i} naïve`)
+  }
+  let runs: u32[] = []
+  for (const t of texts) runs.push(type.run(t, { size: 11, truncate: true }))
+  let s: f32 = 0
+  let a = now()
+  for (const r of runs) s += type.room(r, 120).width
+  console.log(`cut, first: ${(now() - a) * 500} ns`)
+  a = now()
+  for (const _ of 0..20) {
+    for (const r of runs) s += type.room(r, 120).width
+  }
+  console.log(`cut, again: ${(now() - a) * 25} ns`)
+  runs.clear()
+  for (const t of texts) runs.push(type.run(t, { size: 11 }))
+  a = now()
+  for (const _ of 0..20) {
+    for (const r of runs) s += type.room(r, 120).width
+  }
+  console.log(`wrapped room: ${(now() - a) * 25} ns`)
+  let out: Shape[] = []
+  type.run('漢', { size: 11 })
+  a = now()
+  for (const t of cjk) type.run(t, { size: 11 })
+  console.log(`new cjk: ${(now() - a) * 500} ns`)
+  a = now()
+  for (const t of euro) type.run(t, { size: 11 })
+  console.log(`new euro: ${(now() - a) * 500} ns ${s > 0}`)
+}
