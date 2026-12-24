@@ -40,7 +40,7 @@ export function place(mut field: Field, look: Look, w: f32, h: f32, focused: boo
     } else {
       field.x = field.box.x + follow(shift, caret, long, width - GAP)
     }
-    field.y = (h - height) / 2
+    field.y = round((h - height) / 2 * type.scale) / type.scale
     field.bar = { x: caret, y: 0, w: thick, h: height }
     field.marks.clear()
     const [from, to] = selected(field)
