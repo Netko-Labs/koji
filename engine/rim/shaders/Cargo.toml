@@ -1,0 +1,10 @@
+[package]
+name = "shaders"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+naga = { version = "25", default-features = false, features = ["wgsl-in", "spv-out"] }

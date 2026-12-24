@@ -1,0 +1,52 @@
+// What the C files of the rim know of each other. Nobody else reads this.
+#pragma once
+#include <stdbool.h>
+#include <sys/types.h>
+#include <wayland-client.h>
+#include "rim.h"
+
+typedef struct {
+  uint32_t width, height;  // logical pixels
+  uint32_t scale;          // 120ths
+  uint32_t serial;         // of the configure that asked for it
+} Room;
+
+extern struct Window {
+  struct wl_display *display;
+  struct wl_surface *surface;
+  struct wp_viewport *viewport;
+  struct wl_seat *seat;
+  struct wp_cursor_shape_manager_v1 *shapes;
+  dev_t gpu;       // what the compositor draws with, 0 where it does not say
+  Room room;       // what the compositor said last
+  Room told;       // what the app was told last, and draws in
+  bool behind;     // no frame has `room` yet
+  bool waiting;    // for the display to show the last frame
+  bool refused;    // `rim_ready` said no, and `rim_wait` is to say when it is yes
+} window;
+
+// Device pixels of `n` logical ones.
+static inline uint32_t device_pixels(uint32_t n, uint32_t scale) { return (n * scale + 60) / 120; }
+
+int64_t millis_now(void);
+// Says why on stderr, and is -1.
+int32_t sorry(const char *what);
+
+// queue.c: what `rim_event` gives. `text` is what a key types.
+void happened(RimEvent event, const char *text);
+size_t happenings(void);
+void queue_close(void);
+
+// window.c: right before a frame is handed over.
+void frame_starts(void);
+
+// input.c
+void input_open(void);
+void input_close(void);
+// When a held key says itself again, INT64_MAX for never.
+int64_t input_next(void);
+void input_repeat(int64_t now);
+
+// gpu.c
+int32_t gpu_open(void);
+void gpu_close(void);
