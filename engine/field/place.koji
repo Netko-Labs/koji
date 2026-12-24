@@ -1,0 +1,120 @@
+// Where a field has its text, its caret and what is selected, once the layout has said where the field is.
+
+import { Field, Mark } from '../field'
+import { selected } from './edit'
+import { Look } from '../look'
+import { Type } from '../type'
+
+const CARET: f32 = 1.5
+// From the caret to the first letter of the placeholder, and from the end of a long line to the edge.
+const GAP: f32 = 2
+const BULLET: usize = 3
+
+// The caret's width: whole device pixels.
+function caretWidth(scale: f32): f32 {
+  return max(round(CARET * scale), 1) / scale
+}
+
+export function place(mut field: Field, look: Look, w: f32, h: f32, focused: bool, mut type: Type) {
+  const drawn = look.borderColor != 0 || focused && look.focusBorderColor != 0 ? f32(1) : 0
+  const edge = max(look.border.left, drawn)
+  const { left, right, top, bottom } = look.padding
+  const width = max(w - left - right - edge * 2, 0)
+  const thick = caretWidth(type.scale)
+  if (field.multiline) {
+    const y = top + edge
+    field.box = { x: left + edge, y, w: width, h: max(h - y - bottom - edge, 0) }
+    field.x = field.box.x
+    field.y = y
+    field.bar = bar(field, field.caret, thick, mut type)
+    field.marks = washes(field, mut type)
+  } else {
+    // All of the height, for a line taller than its field.
+    field.box = { x: left + edge, y: edge, w: width, h: max(h - edge * 2, 0) }
+    const { width: long, height } = type.room(field.run, f32.MAX)
+    const caret = type.caret(field.run, shown(field, field.caret))
+    const free = width - long
+    const shift = field.x - field.box.x
+    if (free >= 0) {
+      field.x = field.box.x + (look.textAlign == 'right' ? max(free - GAP, 0) : look.textAlign == 'center' ? free / 2 : 0)
+    } else {
+      field.x = field.box.x + follow(shift, caret, long, width - GAP)
+    }
+    field.y = (h - height) / 2
+    field.bar = { x: caret, y: 0, w: thick, h: height }
+    field.marks.clear()
+    const [from, to] = selected(field)
+    if (from != to) {
+      const start = type.caret(field.run, shown(field, from))
+      field.marks.push({ x: start, y: 0, w: type.caret(field.run, shown(field, to)) - start, h: height })
+    }
+  }
+  field.hintX = field.x + thick + GAP
+}
+
+// How far a line longer than its field is moved: no more than it takes to see the caret, and never past an end.
+function follow(shift: f32, caret: f32, long: f32, room: f32): f32 {
+  let next = shift
+  if (caret + next > room) next = room - caret
+  if (caret + next < 0) next = -caret
+  return max(min(next, 0), min(room - long, 0))
+}
+
+// The byte of what is drawn for a byte of the text.
+function shown(field: Field, at: usize): usize {
+  return field.secure ? field.text[:at].count() * BULLET : at
+}
+
+// The byte of the text that is nearest to a place, from the corner of the field.
+export function nearest(field: Field, x: f32, y: f32, mut type: Type): usize {
+  if (field.text == '') return 0
+  if (field.multiline) return type.nearestIn(field.run, x - field.x, max(y - field.y, 0), field.box.w)
+  const at = type.nearest(field.run, x - field.x)
+  if (!field.secure) return at
+  let [byte, left] = [usize(0), at / BULLET]
+  for (const c of field.text) {
+    if (left == 0) break
+    left -= 1
+    byte += c.length
+  }
+  return byte
+}
+
+function bar(field: Field, at: usize, thick: f32, mut type: Type): Mark {
+  const { x, y } = type.spot(field.run, at, field.box.w)
+  return { x, y, w: thick, h: type.room(type.run('', field.style), f32.MAX).height }
+}
+
+// A box for each line that some of the selection is on.
+function washes(field: Field, mut type: Type): Mark[] {
+  let marks: Mark[] = []
+  const [first, to] = selected(field)
+  const { h } = field.bar
+  const width = field.box.w
+  let from = first
+  while (from < to) {
+    const start = type.spot(field.run, from, width)
+    const end = max(type.nearestIn(field.run, width * 2, start.y + h / 2, width), from)
+    const breaks = end < field.text.length && field.text.bytes()[end] == 10
+    if (to <= end) {
+      const stop = type.spot(field.run, to, width)
+      const here = stop.y == start.y ? stop.x : width
+      marks.push({ x: start.x, y: start.y, w: here - start.x, h })
+      break
+    }
+    // The end of a line that was wrapped is where the next one starts: the letter before it says how far it goes.
+    const last = breaks ? type.spot(field.run, end, width).x + h / 3 : width
+    marks.push({ x: start.x, y: start.y, w: last - start.x, h })
+    from = max(breaks ? end + 1 : end, from + 1)
+  }
+  return marks
+}
+
+test 'a long line moves no more than it must' {
+  assert follow(0, 50, 80, 98) == 0
+  assert follow(0, 300, 300, 98) == -202
+  assert follow(-202, 150, 300, 98) == -150
+  assert follow(-150, 200, 300, 98) == -150
+  assert follow(-150, 0, 300, 98) == 0
+  assert follow(-202, 210, 210, 98) == -112
+}
