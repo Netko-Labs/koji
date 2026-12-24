@@ -20,8 +20,11 @@ flowchart LR
 | `flex.koji` | where everything goes |
 | `type.koji` | words: their room and their shapes, kept |
 | `paint.koji` | the tree as shapes on the GPU, which stay there |
-| `touch.koji`, `field.koji` | the pointer, the keyboard, scrolling, typing |
-| `engine.koji`, `host.koji` | all of it together, and the program that a driver starts |
+| `touch.koji`, `touch/` | the pointer, scrolling, scroll bars, who has the keyboard (`stops.koji`: Tab, groups, traps) |
+| `field.koji`, `field/` | typing: keys, words, the caret's place, and the driver's text and somebody's put together (`rebase.koji`) |
+| `tell.koji` | what a driver hears, as a value and as mirin's line |
+| `engine.koji` | all of it together, without stdin and stdout: what an app in Koji can have inside itself |
+| `host.koji`, `host/` | the program that a driver starts: lines in (`pipe.koji`), what they ask (`orders.koji`), events out |
 
 ## What makes it quick
 
@@ -60,3 +63,28 @@ flowchart LR
 
 Where it differs from mirin on purpose: a row shrinks to fit as CSS says where taffy lets it stick out (auto margins,
 `absolute`), and gaps count once with flex factors under 1. Known to differ: a column that wraps does not grow with its lines.
+
+## From a hand to a frame
+
+- **One frame for one action.** What a key or a click changes by itself (the letter, the pressed colour) is there at once,
+  and the driver is told. `host.koji` then takes what is on stdin and waits a moment for an answer that is on its way,
+  so that both are in the same frame. Nothing is drawn if nothing is marked.
+- **What is under the pointer** is found from the front to the back, through cuts and scrolled views, and a row that the
+  pointer is not in is passed over with all in it. All of them hear it, up to the first with `occlude`.
+- **Hover, pressed colours and scrolling** need no driver. A wheel goes to the deepest view that can still move.
+- **A field belongs to two writers.** A `change` says which text it was made on. If the driver's answer was made on an older
+  one, what was typed since is done to it again.
+- A caret that blinks is the only thing that wakes a window where nothing happens.
+
+## No answer yet
+
+- **Elements**: `svg` keeps its room and is not drawn. `image`, `dots`, `canvas`, `embed` and `textgrid` are not there.
+- **Views**: `grid` with all that belongs to it, `transitionMs`, `heightTransitionMs`, `pulse`, `material`, `materialTint`, `cursor`,
+  `pressOnRelease`, `passRightPress`, `pointerHover`, `scrollThrottle`, `dragFiles`, `onDrop`, `dragRegion`, `focusRingShown`,
+  `keepsFocus`, `onAccessAction`, `nativeId`. Of `access` only `selected` and `checked` are read, for the arrows in a group:
+  a screen reader hears nothing.
+- **Fields**: `focusNextOnSubmit`, `insertTab`, `shiftTabKey`, `tabSize`, `selection`, `onSelection`, `selectionTextColor`, `runs`,
+  `highlights`, `lineNumbers`, and input methods (IME).
+- **Events**: `appearance`, `visibility`, `chrome`, `glass`, `settled`, `drop`, `dragend`, `selection`, `runpress`, `imageerror`,
+  `accessaction`, and all of the desktop, the menus and the tray.
+- **Orders**: all but `scrollTo`, `scrollIntoView`, `focus`, `blur` and `edit`.
