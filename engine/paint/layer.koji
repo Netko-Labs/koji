@@ -41,6 +41,11 @@ export function holds(a: Box, b: Box): bool {
   return a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom
 }
 
+// Whether sizes are rounded otherwise at `now` than at `was`: not if both are whole.
+export function isOff(was: f32, now: f32): bool {
+  return was != now && (was != round(was) || now != round(now))
+}
+
 export function isEmpty(a: Box): bool {
   return a.left >= a.right || a.top >= a.bottom
 }
