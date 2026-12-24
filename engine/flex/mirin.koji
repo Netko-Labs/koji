@@ -1,0 +1,222 @@
+// Trees that mirin's host laid out in a window of 600 by 400, and where it put everything in them.
+
+import { Fields } from '../field'
+import { arrange } from '../flex'
+import { Reader } from '../read'
+import { NONE, Tree } from '../tree'
+import { Type } from '../type'
+
+// Every element's id and box in whole pixels, as mirin's layout query has them: a corner is rounded from the
+// rounded one around it, and a size is from edge to edge.
+type Box = { id: u32, x: f32, y: f32, w: f32, h: f32 }
+
+function boxes(slot: u32, x: f32, y: f32, wholeX: f32, wholeY: f32, tree: Tree, mut out: Box[]) {
+  const [left, top] = [x + tree.x[slot], y + tree.y[slot]]
+  const [cornerX, cornerY] = [wholeX + round(tree.x[slot]), wholeY + round(tree.y[slot])]
+  const [w, h] = [round(left + tree.w[slot]) - round(left), round(top + tree.h[slot]) - round(top)]
+  out.push({ id: tree.id[slot], x: cornerX, y: cornerY, w, h })
+  let child = tree.first[slot]
+  while (child != NONE) {
+    boxes(child, left, top, cornerX, cornerY, tree, mut out)
+    child = tree.after[child]
+  }
+}
+
+type Case = { tree: string, boxes: Box[] }
+
+function box(id: u32, x: f32, y: f32, w: f32, h: f32): Box {
+  return { id, x, y, w, h }
+}
+
+test 'everything is where mirin has it' {
+  const cases: Case[] = [
+    {
+      tree: '{"type":"view","props":{"fill":true,"align":"end","id":"1"},"children":[{"type":"view","props":{"direction":"row","borderWidth":2,"borderColor":"#ffffff","width":150,"height":80,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 450, 0, 150, 80)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":8,"justify":"start","clip":true,"id":"1"},"children":[{"type":"view","props":{"padding":12,"flex":2,"marginTop":12,"marginTopAuto":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 600, 400)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"align":"start","scrollX":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","gap":1,"padding":1,"flex":3,"marginBottom":12,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 2, 388)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":20.5,"justify":"start","scroll":true,"id":"1"},"children":[{"type":"view","props":{"direction":"row","grow":1,"alignSelf":"end","marginTop":12,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 600, 12, 0, 388)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","padding":1,"align":"start","id":"1"},"children":[{"type":"view","props":{"gap":12,"borderWidth":2,"borderColor":"#ffffff","flex":3,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 1, 1, 598, 4)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","padding":8,"paddingLeft":1,"id":"1"},"children":[{"type":"view","props":{"direction":"column","gap":3,"height":150,"maxHeight":300,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 1, 8, 0, 150)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","gap":1,"align":"end","wrap":true,"id":"1"},"children":[{"type":"view","props":{"direction":"row","maxHeight":80,"heightPercent":0.25,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 320, 0, 80)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","align":"start","clip":true,"id":"1"},"children":[{"type":"view","props":{"gap":8,"justify":"center","height":300,"alignSelf":"start","id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 0, 300)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"justify":"center","id":"1"},"children":[{"type":"view","props":{"gap":1,"align":"end","justify":"between","width":25,"height":300,"marginTopAuto":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 100, 25, 300)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"justify":"start","id":"1"},"children":[{"type":"view","props":{"alignSelf":"end","id":"2"},"children":[{"type":"view","props":{"flex":1,"maxWidth":150,"id":"3"},"children":[]}]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 600, 0, 0, 0), box(3, 600, 0, 0, 0)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","id":"1"},"children":[{"type":"view","props":{"direction":"column","padding":1,"align":"start","width":40,"height":40,"marginBottom":3,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 40, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":3,"padding":1,"align":"center","id":"1"},"children":[{"type":"view","props":{"gap":1,"align":"center","width":40,"minHeight":150,"marginLeftAuto":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 559, 1, 40, 150)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","scroll":true,"id":"1"},"children":[{"type":"view","props":{"gap":3,"paddingY":8,"width":10,"minHeight":40,"marginTopAuto":true,"left":8,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 8, 360, 10, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","align":"start","width":25,"shrink":false,"alignSelf":"start","marginTop":8,"marginRight":1,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 8, 25, 0)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"paddingLeft":20.5,"id":"1"},"children":[{"type":"view","props":{"padding":3,"paddingLeft":12,"align":"stretch","justify":"end","marginLeft":8,"marginBottom":8,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 29, 0, 571, 6)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":12,"id":"1"},"children":[{"type":"view","props":{"padding":1,"align":"end","justify":"center","width":150,"height":40,"absolute":true,"top":20.5,"right":1,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 449, 21, 150, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","align":"stretch","clip":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","justify":"center","width":150,"height":10,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 150, 10)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","padding":12,"paddingLeft":1,"align":"start","justify":"center","id":"1"},"children":[{"type":"view","props":{"width":150,"height":10,"grow":2,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 1, 12, 587, 10)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","padding":12,"align":"start","scrollX":true,"id":"1"},"children":[{"type":"view","props":{"height":25,"minHeight":300,"alignSelf":"stretch","id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 12, 12, 576, 300)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","padding":1,"align":"center","id":"1"},"children":[{"type":"view","props":{"gap":8,"paddingY":12,"justify":"between","width":10,"height":40,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 295, 1, 10, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":20.5,"align":"center","justify":"between","id":"1"},"children":[{"type":"view","props":{"direction":"row","padding":8,"justify":"center","width":10,"height":10,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 292, 0, 16, 16)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","align":"center","justify":"end","id":"1"},"children":[{"type":"view","props":{"padding":8,"align":"stretch","justify":"between","width":10,"height":40,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 584, 180, 16, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","id":"1"},"children":[{"type":"view","props":{"padding":1,"justify":"start","width":80,"height":300,"shrink":false,"absolute":true,"top":3,"right":1,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 519, 3, 80, 300)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","paddingY":3,"wrap":true,"id":"1"},"children":[{"type":"view","props":{"gap":3,"maxWidth":80,"id":"2"},"children":[{"type":"view","props":{"height":40,"id":"3"},"children":[]}]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 3, 0, 394), box(3, 0, 3, 0, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","gap":12,"justify":"center","id":"1"},"children":[{"type":"view","props":{"gap":8,"borderWidth":2,"borderColor":"#ffffff","justify":"center","height":40,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 180, 600, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"padding":3,"id":"1"},"children":[{"type":"view","props":{"padding":20.5,"align":"stretch","justify":"start","height":300,"marginTop":1,"marginLeft":12,"marginRightAuto":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 15, 4, 41, 300)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"borderWidth":2,"borderColor":"#ffffff","align":"center","scroll":true,"id":"1"},"children":[{"type":"view","props":{"align":"stretch","width":80,"height":300,"alignSelf":"start","id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 2, 2, 80, 300)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","justify":"start","wrap":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","paddingY":20.5,"align":"stretch","width":300,"height":150,"grow":1,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 600, 150)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"align":"center","justify":"start","scrollX":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","paddingLeft":5,"paddingY":12,"width":80,"widthPercent":1,"fill":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 600, 400)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","padding":20.5,"justify":"end","scroll":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","align":"center","width":25,"height":40,"shrink":false,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 21, 340, 25, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","gap":20.5,"align":"stretch","id":"1"},"children":[{"type":"view","props":{"gap":1,"padding":12,"align":"start","width":25,"height":10,"absolute":true,"left":3,"right":1,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 3, 0, 25, 24)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"align":"end","id":"1"},"children":[{"type":"view","props":{"justify":"end","alignSelf":"center","left":3,"id":"2"},"children":[{"type":"view","props":{"direction":"row","justify":"end","height":10,"id":"3"},"children":[]}]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 303, 0, 0, 10), box(3, 303, 0, 0, 10)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","padding":3,"borderWidth":2,"borderColor":"#ffffff","align":"center","id":"1"},"children":[{"type":"view","props":{"direction":"row","height":10,"maxHeight":150,"marginLeftAuto":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 595, 5, 0, 10)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":3,"align":"end","id":"1"},"children":[{"type":"view","props":{"gap":1,"padding":12,"paddingLeft":20.5,"align":"center","minWidth":25,"id":"2"},"children":[]},{"type":"view","props":{"flex":1,"marginLeft":3,"id":"3"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 568, 0, 32, 24), box(3, 600, 27, 0, 373)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"gap":1,"borderWidth":1,"borderColor":"#ffffff","id":"1"},"children":[{"type":"view","props":{"direction":"column","padding":5,"paddingY":20.5,"align":"center","height":150,"grow":2,"marginRight":8,"marginRightAuto":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 1, 1, 10, 398)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"justify":"start","id":"1"},"children":[{"type":"view","props":{"align":"center","height":10,"maxWidth":300,"id":"2"},"children":[]},{"type":"view","props":{"gap":1,"align":"stretch","width":150,"widthPercent":1,"marginLeft":1,"id":"3"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 300, 10), box(3, 1, 10, 600, 0)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","gap":20.5,"align":"end","scrollX":true,"id":"1"},"children":[{"type":"view","props":{"direction":"column","padding":20.5,"borderWidth":1,"borderColor":"#ffffff","width":10,"height":150,"minWidth":80,"widthPercent":0.5,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 300, 0, 300, 150)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"align":"stretch","justify":"end","id":"1"},"children":[{"type":"view","props":{"direction":"row","paddingLeft":1,"borderWidth":2,"borderColor":"#ffffff","align":"center","justify":"between","height":80,"minWidth":25,"marginLeftAuto":true,"fill":true,"id":"2"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 0, 600, 400)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","justify":"center","id":"1"},"children":[{"type":"view","props":{"gap":1,"paddingLeft":5,"align":"center","justify":"start","height":150,"minWidth":10,"alignSelf":"center","absolute":true,"top":5,"id":"2"},"children":[]},{"type":"view","props":{"direction":"row","height":40,"id":"3"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 295, 5, 10, 150), box(3, 300, 0, 0, 40)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"column","id":"1"},"children":[{"type":"view","props":{"direction":"row","padding":1,"align":"center","width":80,"height":10,"grow":1,"alignSelf":"end","id":"2"},"children":[]},{"type":"view","props":{"direction":"row","gap":1,"align":"end","width":300,"height":150,"marginRightAuto":true,"id":"3"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 520, 0, 80, 250), box(3, 0, 250, 300, 150)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","borderWidth":2,"borderColor":"#ffffff","align":"end","justify":"start","id":"1"},"children":[{"type":"view","props":{"gap":1,"justify":"between","flex":2,"marginRight":3,"id":"2"},"children":[]},{"type":"view","props":{"align":"end","justify":"start","height":25,"alignSelf":"center","id":"3"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 2, 398, 593, 0), box(3, 598, 188, 0, 25)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"direction":"row","gap":5,"wrap":true,"scroll":true,"id":"1"},"children":[{"type":"view","props":{"align":"end","grow":1,"shrink":false,"maxHeight":80,"marginLeftAuto":true,"absolute":true,"bottom":20.5,"id":"2"},"children":[]},{"type":"view","props":{"direction":"column","padding":5,"alignSelf":"stretch","marginBottom":1,"id":"3"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 0, 380, 0, 0), box(3, 0, 0, 10, 399)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"id":"1"},"children":[{"type":"view","props":{"direction":"row","flex":1,"alignSelf":"center","marginBottom":20.5,"id":"2"},"children":[]},{"type":"view","props":{"gap":5,"height":80,"heightPercent":0.5,"absolute":true,"right":3,"bottom":8,"id":"3"},"children":[]},{"type":"view","props":{"direction":"column","gap":8,"padding":5,"justify":"end","width":25,"marginLeft":20.5,"id":"4"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 300, 0, 0, 370), box(3, 597, 192, 0, 200), box(4, 21, 390, 25, 10)],
+    },
+    {
+      tree: '{"type":"view","props":{"fill":true,"paddingLeft":1,"align":"center","clip":true,"id":"1"},"children":[{"type":"view","props":{"align":"start","flex":2,"minHeight":40,"heightPercent":0.5,"absolute":true,"top":3,"bottom":20.5,"id":"2"},"children":[]},{"type":"view","props":{"direction":"column","width":40,"height":40,"absolute":true,"right":20.5,"id":"3"},"children":[]},{"type":"view","props":{"padding":8,"width":25,"height":10,"widthPercent":0.5,"id":"4"},"children":[]}]}',
+      boxes: [box(1, 0, 0, 600, 400), box(2, 301, 3, 0, 200), box(3, 540, 0, 40, 40), box(4, 151, 0, 299, 16)],
+    },
+  ]
+  for (const { tree: line, boxes: want } of cases) {
+    let [reader, tree, type, fields] = [new Reader(), new Tree(), new Type(), new Fields()]
+    assert reader.take(line, mut tree, mut type, mut fields)
+    // At another size first: what is known of that must not show.
+    arrange(mut tree, reader.looks, mut type, fields, 311, 222)
+    arrange(mut tree, reader.looks, mut type, fields, 600, 400)
+    let got: Box[] = []
+    boxes(tree.root, 0, 0, 0, 0, tree, mut got)
+    got.sortBy((box) => box.id)
+    if (got != want) console.log(line)
+    assert got == want
+  }
+}

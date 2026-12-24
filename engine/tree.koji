@@ -17,6 +17,8 @@ export const PAINT: u8 = 4
 export const ORDER: u8 = 8
 // Its corner is elsewhere, and so is all that is in it. `flex.koji` says so.
 export const MOVED: u8 = 16
+// Its height is known without looking at what is in it. `flex.koji` keeps this from frame to frame.
+export const FIRM: u8 = 32
 // Nobody has placed or painted it yet, nor what is in it: there is nothing more to say of it.
 export const NEW: u8 = 64
 // It is in `changed`.
@@ -167,7 +169,7 @@ export class Tree {
 
   // All that `mark` was told has been done.
   settle() {
-    for (const slot of this.changed) this.state[slot] = 0
+    for (const slot of this.changed) this.state[slot] = this.state[slot] & FIRM
     this.changed.clear()
     this.news = false
   }
