@@ -27,6 +27,7 @@ export const SHIFT: u32 = 1
 export const CTRL: u32 = 2
 export const ALT: u32 = 4
 export const LOGO: u32 = 8
+export const REPEAT: u32 = 16
 
 export type Happened = {
   what: u32 = 0,
