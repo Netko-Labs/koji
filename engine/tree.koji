@@ -19,7 +19,7 @@ export const ORDER: u8 = 8
 export const MOVED: u8 = 16
 // Its height is known without looking at what is in it. `flex.koji` keeps this from frame to frame.
 export const FIRM: u8 = 32
-// Nobody has placed or painted it yet, nor what is in it: there is nothing more to say of it.
+// Nobody has placed it yet, nor what is in it: there is nothing more to say of it. Around it is `ORDER`.
 export const NEW: u8 = 64
 // It is in `changed`.
 const TOLD: u8 = 128

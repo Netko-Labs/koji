@@ -9,7 +9,7 @@ import { float } from './float'
 import { flexed } from './lengths'
 import { contentHeight, fitted, insetX, insetY, lineHeight, marginX, marginY, saidHeight, saidWidth, widthIn, withinX, withinY } from './sizes'
 
-const OTHERS: u8 = 255 - SIZED - INSIDE - FIRM
+const OTHERS: u8 = 255 - SIZED - INSIDE - FIRM - NEW
 
 // `firm` is whether its height is known without looking at what is in it.
 export function place(slot: u32, x: f32, y: f32, w: f32, h: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
