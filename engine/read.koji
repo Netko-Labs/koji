@@ -1,0 +1,16 @@
+// What a driver sends, into the tree: mirin's own lines, a whole tree or a patch.
+
+import { Fields } from './field'
+import { Look } from './look'
+import { Tree } from './tree'
+import { Type } from './type'
+
+export class Reader {
+  // Every look there is. `tree.look` counts in here.
+  looks: Look[]
+
+  // Does what a line says. False if it cannot, and then the driver is to send all of it again (`resync`).
+  take(line: string, mut tree: Tree, mut type: Type, mut fields: Fields): bool {
+    panic('not written yet')
+  }
+}

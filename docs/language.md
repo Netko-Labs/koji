@@ -358,4 +358,7 @@ test 'c' {
 The other way, `koji build FILE.koji --lib` writes a static library and a header.
 `export` decides what is in it: numbers go as they are, plain types as structs,
 arrays and strings as a pointer and a length, and a class as a handle with a
-`_new` and a `_free`.
+`_new` and a `_free`. With `-o libFILE.so` it is a shared one.
+
+C can come along, too: `import './rim.c'` compiles that file into the program, and
+`import 'pkg:vulkan'` links what `pkg-config` knows by that name.

@@ -1,0 +1,17 @@
+// What the pointer and the keyboard do to what is shown, and what the driver hears of it.
+
+import { Fields } from './field'
+import { Look } from './look'
+import { Happened } from './rim'
+import { Tree } from './tree'
+import { Type } from './type'
+import { Event } from 'std/event'
+
+export class Touch {
+  // What the driver is to hear, in order.
+  events: Event[]
+
+  take(what: Happened, typed: string, mut tree: Tree, looks: Look[], mut type: Type, mut fields: Fields) {
+    panic('not written yet')
+  }
+}

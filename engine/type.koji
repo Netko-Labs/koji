@@ -1,0 +1,62 @@
+// Words: how much room they take, and which shapes they are. What was set once is kept, so the same words in
+// the same style cost a look in a table.
+
+import { ATLAS, GLYPH, Glyph, Raster, Shape, rim_glyph, type_font, type_lines, type_open, type_raster, type_shape } from './rim'
+import { TextAlign } from 'std/tags'
+
+export type Style = {
+  size: f32 = 14,
+  weight: u32 = 400,
+  // From one line to the next. Null is what the host in Rust uses for the size.
+  lineHeight: f32 | null = null,
+  mono: bool = false,
+  display: bool = false,
+  tabular: bool = false,
+  italic: bool = false,
+  // One line, that ends in … where it does not fit.
+  truncate: bool = false,
+}
+
+export type Room = { width: f32, height: f32 }
+
+export class Type {
+  // Device pixels in a logical one.
+  scale: f32 = 1
+
+  // The run that `text` is in `style`. The same again is the same run, for as long as `sweep` finds it in use.
+  run(text: string, style: Style): u32 {
+    panic('not written yet')
+  }
+
+  text(run: u32): view string {
+    panic('not written yet')
+  }
+
+  // The room it takes with no more than `width` to be in, in logical pixels. f32.MAX is as much as it wants.
+  room(run: u32, width: f32): Room {
+    panic('not written yet')
+  }
+
+  // Adds the shapes of its glyphs to `out`. `x` and `y` are the corner of its box in logical pixels, from the
+  // corner of its layer, and `width` is the box's.
+  draw(run: u32, x: f32, y: f32, width: f32, align: TextAlign, color: u32, mut out: Shape[]) {
+    panic('not written yet')
+  }
+
+  // For a field: how far into the line the caret before the byte `at` is, and which byte is nearest to `x`.
+  caret(run: u32, at: usize): f32 {
+    panic('not written yet')
+  }
+
+  nearest(run: u32, x: f32): usize {
+    panic('not written yet')
+  }
+
+  // Lets go of runs that nobody has asked for in a while. Call it once a frame.
+  sweep() {}
+
+  // Everything is set again: the scale has changed.
+  rescale(scale: f32) {
+    this.scale = scale
+  }
+}

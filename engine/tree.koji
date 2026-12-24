@@ -1,0 +1,204 @@
+// What the window shows: a column for each thing known of an element, and an element is a place in all of
+// them. Whoever changes something says so in `state`, and the next frame does no more than that asks for.
+
+export type Kind = 'view' | 'text' | 'input'
+
+export const NONE: u32 = u32.MAX
+
+// It says or holds something else, so its size may be another.
+export const SIZED: u8 = 1
+// Something inside it is `SIZED`.
+export const INSIDE: u8 = 2
+// It looks different and is where it was.
+export const PAINT: u8 = 4
+// What is in it came, went or changed places.
+export const ORDER: u8 = 8
+
+export class Tree {
+  kind: Kind[]
+  // What the driver calls it.
+  id: u32[]
+  // Its props, in `Looks`.
+  look: u32[]
+  // Of a text what it says, a run of `Type`. Of an input its field, in `Fields`.
+  says: u32[]
+  parent: u32[]
+  first: u32[]
+  last: u32[]
+  before: u32[]
+  after: u32[]
+  // From the layout, in logical pixels, from the corner of its parent.
+  x: f32[]
+  y: f32[]
+  w: f32[]
+  h: f32[]
+  // Of a view that scrolls: how far, and how large what is in it is.
+  scrollX: f32[]
+  scrollY: f32[]
+  insideW: f32[]
+  insideH: f32[]
+  state: u8[]
+  root: u32 = NONE
+  places: Map<u32, u32>
+  // Places to use again, the next one last.
+  spare: u32[]
+  // What the pointer and the keyboard are on.
+  hovered: u32 = NONE
+  pressed: u32 = NONE
+  focused: u32 = NONE
+  // Whether the next frame would differ at all.
+  news: bool = false
+
+  // Where the driver's `id` is, or NONE.
+  at(id: u32): u32 {
+    return this.places.get(id) ?? NONE
+  }
+
+  count(): usize {
+    return this.kind.length - this.spare.length
+  }
+
+  // A new element, inside `parent` and in front of `next`: NONE for the end. The first one of all is the root.
+  add(kind: Kind, id: u32, look: u32, parent: u32, next: u32 = NONE): u32 {
+    const slot = this.spare.pop() ?? this.grow()
+    this.kind[slot] = kind
+    this.id[slot] = id
+    this.look[slot] = look
+    this.says[slot] = NONE
+    this.first[slot] = NONE
+    this.last[slot] = NONE
+    this.scrollX[slot] = 0
+    this.scrollY[slot] = 0
+    this.state[slot] = 0
+    this.places.set(id, slot)
+    if (parent == NONE) this.root = slot
+    this.link(slot, parent, next)
+    this.mark(slot, SIZED | PAINT)
+    return slot
+  }
+
+  // It leaves, and all that is in it.
+  remove(slot: u32) {
+    const parent = this.parent[slot]
+    this.unlink(slot)
+    if (parent == NONE) this.root = NONE else this.mark(parent, SIZED | ORDER)
+    this.forget(slot)
+  }
+
+  // It goes elsewhere, with all that is in it.
+  move(slot: u32, parent: u32, next: u32 = NONE) {
+    this.mark(this.parent[slot], SIZED | ORDER)
+    this.unlink(slot)
+    this.link(slot, parent, next)
+  }
+
+  // Says that `what` of an element is new, and to all around it that something inside is.
+  mark(slot: u32, what: u8) {
+    this.news = true
+    this.state[slot] = this.state[slot] | what
+    if (what & (SIZED | INSIDE) == 0) return
+    let around = this.parent[slot]
+    while (around != NONE && this.state[around] & INSIDE == 0) {
+      this.state[around] = this.state[around] | INSIDE
+      around = this.parent[around]
+    }
+  }
+
+  private link(slot: u32, parent: u32, next: u32) {
+    this.parent[slot] = parent
+    this.after[slot] = next
+    this.before[slot] = NONE
+    if (parent == NONE) return
+    const before = next == NONE ? this.last[parent] : this.before[next]
+    this.before[slot] = before
+    if (before == NONE) this.first[parent] = slot else this.after[before] = slot
+    if (next == NONE) this.last[parent] = slot else this.before[next] = slot
+    this.mark(parent, SIZED | ORDER)
+  }
+
+  private unlink(slot: u32) {
+    const { parent, before, after } = this
+    const [around, back, on] = [parent[slot], before[slot], after[slot]]
+    if (around == NONE) return
+    if (back == NONE) this.first[around] = on else this.after[back] = on
+    if (on == NONE) this.last[around] = back else this.before[on] = back
+  }
+
+  // The last one's place is used first, so what comes next lies in order again.
+  private forget(slot: u32) {
+    let inside = this.last[slot]
+    while (inside != NONE) {
+      const next = this.before[inside]
+      this.forget(inside)
+      inside = next
+    }
+    this.places.delete(this.id[slot])
+    if (this.hovered == slot) this.hovered = NONE
+    if (this.pressed == slot) this.pressed = NONE
+    if (this.focused == slot) this.focused = NONE
+    this.spare.push(slot)
+  }
+
+  private grow(): u32 {
+    this.kind.push('view')
+    this.id.push(0)
+    this.look.push(0)
+    this.says.push(NONE)
+    this.parent.push(NONE)
+    this.first.push(NONE)
+    this.last.push(NONE)
+    this.before.push(NONE)
+    this.after.push(NONE)
+    this.x.push(0)
+    this.y.push(0)
+    this.w.push(0)
+    this.h.push(0)
+    this.scrollX.push(0)
+    this.scrollY.push(0)
+    this.insideW.push(0)
+    this.insideH.push(0)
+    this.state.push(0)
+    return u32(this.kind.length) - 1
+  }
+}
+
+function inside(tree: Tree, slot: u32): u32[] {
+  let ids: u32[] = []
+  let at = tree.first[slot]
+  while (at != NONE) {
+    ids.push(tree.id[at])
+    at = tree.after[at]
+  }
+  return ids
+}
+
+test 'elements come, go and change places' {
+  let tree = new Tree()
+  const root = tree.add('view', 1, 0, NONE)
+  const a = tree.add('view', 2, 0, root)
+  const c = tree.add('view', 4, 0, root)
+  tree.add('text', 3, 0, root, c)
+  tree.add('text', 5, 0, a)
+  assert inside(tree, root) == [2, 3, 4] && inside(tree, a) == [5]
+  tree.move(c, root, a)
+  assert inside(tree, root) == [4, 2, 3]
+  tree.move(tree.at(3), a, tree.at(5))
+  assert inside(tree, root) == [4, 2] && inside(tree, a) == [3, 5]
+  tree.remove(a)
+  assert inside(tree, root) == [4] && tree.count() == 2 && tree.at(5) == NONE
+  const again = tree.add('view', 6, 0, root)
+  assert again == a && inside(tree, root) == [4, 6]
+}
+
+test 'a change is told to all around it, once' {
+  let tree = new Tree()
+  const root = tree.add('view', 1, 0, NONE)
+  const a = tree.add('view', 2, 0, root)
+  const b = tree.add('text', 3, 0, a)
+  for (mut state of tree.state) state = 0
+  tree.news = false
+  tree.mark(b, PAINT)
+  assert tree.news && tree.state == [0, 0, PAINT]
+  tree.mark(b, SIZED)
+  assert tree.state == [INSIDE, INSIDE, PAINT | SIZED]
+}

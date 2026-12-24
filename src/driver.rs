@@ -7,14 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::check::{self, Checked};
 use crate::llvm::Module;
-use crate::program::Program;
+use crate::program::{Foreign, Program};
 use crate::{cpus, llvm, own};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Program,
     Tests,
-    /// `libname.a` and `name.h`, for C and whatever can call it.
+    /// `libname.a` or `libname.so`, and `name.h`, for C and whatever can call it.
     Library,
 }
 
@@ -85,19 +85,28 @@ pub fn build(file: &Path, out: &Path, options: &Options) -> Result<Built, String
         return Ok(vec![out.into()]);
     }
     let scratch = Scratch::new()?;
-    let objects = objects(&module, &scratch.0, options)?;
-    if options.kind != Kind::Library {
+    let mut objects = objects(&module, &scratch.0, options)?;
+    objects.extend(foreign(&program.foreign, &scratch.0, options)?);
+    let shared = out.extension().is_some_and(|name| name == "so");
+    if options.kind != Kind::Library || shared {
         let mut link = Command::new("clang");
         link.arg("-o").arg(out).args(&objects).arg("-lm");
+        link.args(packages(&program.foreign, "--libs")?);
+        if options.kind == Kind::Library {
+            link.arg("-shared");
+        }
         if options.sanitize {
             link.arg("-fsanitize=address");
         }
         run(&mut link)?;
+    } else {
+        // `ar` adds to an archive that is already there.
+        let _ = fs::remove_file(out);
+        run(Command::new("ar").arg("rcs").arg(out).args(&objects))?;
+    }
+    if options.kind != Kind::Library {
         return Ok(vec![out.into()]);
     }
-    // `ar` adds to an archive that is already there.
-    let _ = fs::remove_file(out);
-    run(Command::new("ar").arg("rcs").arg(out).args(&objects))?;
     let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let header = out.with_file_name(file.with_extension("h").file_name().unwrap_or_default());
     write(&header, &llvm::header(&checked, &name))?;
@@ -141,6 +150,60 @@ fn objects(module: &Module, dir: &Path, options: &Options) -> Result<Vec<PathBuf
             .collect();
         started.into_iter().map(|part| part.join().expect("no part panics")).collect()
     })
+}
+
+/// The C that goes along, one object a file.
+fn foreign(c: &Foreign, dir: &Path, options: &Options) -> Result<Vec<PathBuf>, String> {
+    if c.files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let flags = packages(c, "--cflags")?;
+    std::thread::scope(|scope| {
+        let started: Vec<_> = c
+            .files
+            .iter()
+            .enumerate()
+            .map(|(at, file)| {
+                let flags = &flags;
+                scope.spawn(move || {
+                    let object = dir.join(format!("foreign{at}.o"));
+                    let mut clang = Command::new("clang");
+                    clang.args(["-O2", "-g0", "-fPIC", "-Wall", "-Wextra", "-c"]).args(flags);
+                    if options.sanitize {
+                        clang.arg("-fsanitize=address");
+                    }
+                    let done = clang.arg("-o").arg(&object).arg(file).output();
+                    let done = done.map_err(|e| format!("clang: {e}"))?;
+                    let says = String::from_utf8_lossy(&done.stderr);
+                    if !says.is_empty() {
+                        eprint!("{says}");
+                    }
+                    if !done.status.success() {
+                        return Err(format!("{} does not compile", file.display()));
+                    }
+                    Ok(object)
+                })
+            })
+            .collect();
+        started.into_iter().map(|file| file.join().expect("no file panics")).collect()
+    })
+}
+
+/// What `pkg-config` says it takes to use them.
+fn packages(c: &Foreign, what: &str) -> Result<Vec<String>, String> {
+    if c.packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let done = Command::new("pkg-config")
+        .arg(what)
+        .args(&c.packages)
+        .output()
+        .map_err(|e| format!("pkg-config: {e}. It finds what `import 'pkg:…'` asks for."))?;
+    if !done.status.success() {
+        return Err(String::from_utf8_lossy(&done.stderr).trim().to_string());
+    }
+    let says = String::from_utf8_lossy(&done.stdout);
+    Ok(says.split_whitespace().map(str::to_string).collect())
 }
 
 fn run(command: &mut Command) -> Result<(), String> {

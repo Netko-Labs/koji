@@ -10,7 +10,8 @@ const USAGE: &str = "usage: koji run   FILE.koji   compile and run it
 
 to build:
        -o OUT                 write it there
-       --lib                  a static library and a header, for C
+       --lib                  a library and a header, for C: static, or shared if OUT
+                              ends in `.so`
        --cpu NAME             for one kind of processor, or `native` for this one;
                               without it, for all, and the best is picked as it runs
        --emit llvm            what goes to LLVM, to read

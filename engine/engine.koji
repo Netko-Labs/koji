@@ -1,0 +1,29 @@
+// The engine: a window, and what is in it. A driver in another program talks to it in lines (`host.koji`), and
+// an app in Koji has it inside.
+
+import { Fields } from './field'
+import { arrange } from './flex'
+import { Painter } from './paint'
+import { Reader } from './read'
+import { Touch } from './touch'
+import { Tree } from './tree'
+import { Type } from './type'
+
+export class Engine {
+  tree: Tree
+  reader: Reader
+  type: Type
+  fields: Fields
+  touch: Touch
+  painter: Painter
+  width: f32 = 0
+  height: f32 = 0
+
+  // Draws, if there is anything new and the display is ready for it.
+  frame() {
+    if (!this.tree.news) return
+    arrange(mut this.tree, this.reader.looks, mut this.type, this.width, this.height)
+    this.painter.draw(mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
+    this.type.sweep()
+  }
+}

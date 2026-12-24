@@ -62,6 +62,13 @@ impl Parser {
     }
 
     fn import(&mut self, line: u32) -> Res<Item> {
+        // `import './rim.c'`: what goes into the program with this file, and has no names.
+        if let Tok::Str(from) = self.tok() {
+            let from = from.clone();
+            self.bump();
+            self.end_of_statement()?;
+            return Ok(Item::Import { names: Vec::new(), from, line });
+        }
         self.need("{")?;
         let names = self.list("}", |p| {
             let name = p.name()?;

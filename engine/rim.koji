@@ -1,0 +1,91 @@
+// What only C can reach, as Koji sees it: a window, a GPU, fonts. `rim/rim.h` is the same from the other
+// side and says what each thing means.
+
+import './rim/window.c'
+import './rim/gpu.c'
+import './rim/type.c'
+import 'pkg:wayland-client'
+import 'pkg:xkbcommon'
+import 'pkg:vulkan'
+import 'pkg:freetype2'
+import 'pkg:harfbuzz'
+import 'pkg:fontconfig'
+
+export const NOTHING: u32 = 0
+export const SIZE: u32 = 1
+export const MOVE: u32 = 2
+export const LEAVE: u32 = 3
+export const DOWN: u32 = 4
+export const UP: u32 = 5
+export const WHEEL: u32 = 6
+export const KEY: u32 = 7
+export const FOCUS: u32 = 8
+export const CLOSE: u32 = 9
+
+export const SHIFT: u32 = 1
+export const CTRL: u32 = 2
+export const ALT: u32 = 4
+export const LOGO: u32 = 8
+
+export type Happened = {
+  what: u32 = 0,
+  key: u32 = 0,
+  mods: u32 = 0,
+  millis: u32 = 0,
+  x: f32 = 0,
+  y: f32 = 0,
+  scale: f32 = 1,
+}
+
+export const BOX: u32 = 0
+export const GLYPH: u32 = 1
+export const SHADOW: u32 = 2
+export const ATLAS: u32 = 2048
+
+export type Shape = {
+  x: f32,
+  y: f32,
+  w: f32,
+  h: f32,
+  fill: u32 = 0,
+  edge: u32 = 0,
+  radius: f32 = 0,
+  border: f32 = 0,
+  u: u16 = 0,
+  v: u16 = 0,
+  kind: u32 = 0,
+}
+
+export type Draw = {
+  first: u32,
+  count: u32,
+  dx: f32 = 0,
+  dy: f32 = 0,
+  left: f32,
+  top: f32,
+  right: f32,
+  bottom: f32,
+  radius: f32 = 0,
+  opacity: f32 = 1,
+}
+
+export type Glyph = { font: u32 = 0, glyph: u32 = 0, at: u32 = 0, x: f32 = 0, y: f32 = 0, advance: f32 = 0 }
+export type Raster = { left: i32 = 0, top: i32 = 0, w: u32 = 0, h: u32 = 0 }
+
+export extern function rim_open(title: u8[], app: u8[], width: u32, height: u32): i32
+export extern function rim_close()
+export extern function rim_wait(files: i32[], mut ready: u8[], count: usize, millis: i32): i32
+export extern function rim_event(mut event: Happened): i32
+export extern function rim_text(mut into: u8[], room: usize): usize
+export extern function rim_cursor(shape: u32)
+
+export extern function rim_ready(): i32
+export extern function rim_shapes(first: u32, shapes: Shape[], count: usize)
+export extern function rim_glyph(x: u32, y: u32, w: u32, h: u32, coverage: u8[])
+export extern function rim_draw(draws: Draw[], count: usize, background: u32): i32
+
+export extern function type_open(): i32
+export extern function type_font(family: u8[], weight: u32, italic: u32): i32
+export extern function type_lines(font: u32, size: f32, mut into: f32[])
+export extern function type_shape(font: u32, size: f32, tabular: u32, text: u8[], length: usize, mut into: Glyph[], room: usize): usize
+export extern function type_raster(font: u32, glyph: u32, size: f32, shift: u32, mut about: Raster, mut into: u8[], room: usize): usize

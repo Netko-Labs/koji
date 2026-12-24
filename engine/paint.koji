@@ -1,0 +1,14 @@
+// What is arranged, as shapes on the GPU. They stay there: a frame sends those that changed and no others,
+// and what scrolls is moved as a whole.
+
+import { Fields } from './field'
+import { Look } from './look'
+import { Tree } from './tree'
+import { Type } from './type'
+
+export class Painter {
+  // Sends what is new since the last frame and draws one. Clears `tree.state` and `tree.news`.
+  draw(mut tree: Tree, looks: Look[], mut type: Type, fields: Fields, width: f32, height: f32) {
+    panic('not written yet')
+  }
+}

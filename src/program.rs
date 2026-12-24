@@ -57,16 +57,32 @@ pub struct Module {
     exports: HashMap<String, String>,
 }
 
+/// What a program has in it that is not Koji.
+#[derive(Default)]
+pub struct Foreign {
+    /// C files, compiled along: `import './rim.c'`.
+    pub files: Vec<PathBuf>,
+    /// Libraries of the system's, by the names `pkg-config` has for them:
+    /// `import 'pkg:vulkan'`.
+    pub packages: Vec<String>,
+}
+
 pub struct Program {
     pub modules: Vec<Module>,
     /// The file asked for.
     pub main: usize,
+    pub foreign: Foreign,
     prelude: HashMap<String, String>,
 }
 
 impl Program {
     pub fn load(path: &Path, tests: bool) -> Result<Program, String> {
-        let mut program = Program { modules: Vec::new(), main: 0, prelude: HashMap::new() };
+        let mut program = Program {
+            modules: Vec::new(),
+            main: 0,
+            foreign: Foreign::default(),
+            prelude: HashMap::new(),
+        };
         for (name, source) in PRELUDE {
             let at = program.add(name, source, None)?;
             program.prelude.extend(program.modules[at].exports.clone());
@@ -129,6 +145,10 @@ impl Program {
         self.modules.push(Module { path, file, source, items, names, exports });
         for item in self.modules[at].items.clone() {
             if let Item::Import { names, from, line } = item {
+                if names.is_empty() {
+                    self.along(at, &from, line).map_err(|d| self.render(&d.within(at)))?;
+                    continue;
+                }
                 let from = self.import(at, &from, line)?;
                 for (name, local) in names {
                     let found = self.modules[from].exports.get(&name).cloned();
@@ -139,6 +159,32 @@ impl Program {
             }
         }
         Ok(at)
+    }
+
+    fn along(&mut self, at: usize, from: &str, line: u32) -> Res<()> {
+        if let Some(package) = from.strip_prefix("pkg:") {
+            if !self.foreign.packages.iter().any(|known| known == package) {
+                self.foreign.packages.push(package.into());
+            }
+            return Ok(());
+        }
+        if !from.ends_with(".c") {
+            return fail_with(
+                line,
+                format!("nothing is taken from '{from}'"),
+                format!(
+                    "write `import {{ name }} from '{from}'`, or import a `.c` file or a `pkg:`"
+                ),
+            );
+        }
+        let file = Path::new(&self.modules[at].path).with_file_name("").join(from);
+        let Ok(file) = file.canonicalize() else {
+            return fail(line, format!("there is no file {}", plain(&file).display()));
+        };
+        if !self.foreign.files.contains(&file) {
+            self.foreign.files.push(file);
+        }
+        Ok(())
     }
 
     fn import(&mut self, at: usize, from: &str, line: u32) -> Result<usize, String> {

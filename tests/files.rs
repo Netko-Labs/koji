@@ -92,3 +92,22 @@ fn a_built_program_stands_alone() {
     std::fs::remove_dir_all(dir).unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout), include_str!("tour.txt"));
 }
+
+#[test]
+fn c_goes_along() {
+    let main = "import './rim/add.c'\nimport 'pkg:zlib'
+extern function rim_add(a: i32, b: i32): i32
+extern function zlibVersion(): usize
+function main() { console.log(rim_add(2, 3), zlibVersion() != 0) }";
+    let add = "int rim_add(int a, int b) { return a + b; }";
+    let good = run("rim", "run", &[("main.koji", main), ("rim/add.c", add)]);
+    assert_eq!((good.err.as_str(), good.out.as_str()), ("", "5 true\n"));
+    let wrong = run("no-rim", "run", &[("main.koji", main)]);
+    assert!(
+        wrong.err.contains("there is no file") && wrong.err.contains("main.koji:1"),
+        "{}",
+        wrong.err
+    );
+    let bare = run("bare", "run", &[("main.koji", "import './other'\nfunction main() {}")]);
+    assert!(bare.err.contains("nothing is taken from './other'"), "{}", bare.err);
+}

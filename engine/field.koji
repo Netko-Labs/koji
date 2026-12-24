@@ -1,0 +1,34 @@
+// Text being typed in. The driver sets a field's value and somebody types in it, and neither loses what the
+// other did: "Two writers" in mirin's docs/metal.md.
+
+import { Look } from './look'
+import { Tree } from './tree'
+import { Type } from './type'
+
+export type Field = {
+  slot: u32,
+  text: string = '',
+  // Runs of `Type`: what is in it, and what is there while that is nothing.
+  run: u32,
+  placeholder: u32,
+  // The bytes the caret is before and the selection began at. The same where nothing is selected.
+  caret: usize = 0,
+  anchor: usize = 0,
+  // Whether the caret shows, which blinks.
+  lit: bool = false,
+  // How far the text is moved to the left so that the caret is seen.
+  shift: f32 = 0,
+}
+
+export class Fields {
+  all: Field[]
+
+  // A field comes, or the driver says its value again. Gives its place in `all`, for `tree.says`.
+  set(slot: u32, was: u32, value: string, placeholder: string, over: u32 | null, revision: u32, look: Look, mut type: Type): u32 {
+    panic('not written yet')
+  }
+
+  drop(field: u32) {
+    panic('not written yet')
+  }
+}

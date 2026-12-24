@@ -1,0 +1,10 @@
+// Where everything goes: flexbox, as mirin's host does it with taffy.
+
+import { Look } from './look'
+import { Tree } from './tree'
+import { Type } from './type'
+
+// Lays out what `tree.state` says needs it, in a window of this size. Leaves alone what cannot have moved.
+export function arrange(mut tree: Tree, looks: Look[], mut type: Type, width: f32, height: f32) {
+  panic('not written yet')
+}
