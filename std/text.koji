@@ -30,10 +30,21 @@ export function hashText(text: string, so_far: u64): u64 {
   return hashWord(last, sum)
 }
 
+const BLOCK: usize = 64
+
 // Whether these bytes are UTF-8.
 export function isText(bytes: u8[]): bool {
   let at: usize = 0
   while (at < bytes.length) {
+    // Most text is ASCII, and that is seen many bytes at once.
+    if (at + BLOCK <= bytes.length) {
+      let all: u8 = 0
+      for (const byte of bytes[at:at + BLOCK]) all = all | byte
+      if (all < 0x80) {
+        at += BLOCK
+        continue
+      }
+    }
     const first = bytes[at]
     const more = match (first) {
       0..0x80 => 0,

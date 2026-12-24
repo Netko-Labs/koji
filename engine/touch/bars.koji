@@ -26,7 +26,9 @@ export function barOf(engine: Engine, slot: u32, across: bool): Bar | null {
   const look = engine.lookOf(slot)
   const moreX = look.scrollX ? insideW[slot] - w[slot] : 0
   const moreY = look.scroll ? insideH[slot] - h[slot] : 0
-  const [view, more, at] = across ? [w[slot], moreX, scrollX[slot]] : [h[slot], moreY, scrollY[slot]]
+  const view = across ? w[slot] : h[slot]
+  const more = across ? moreX : moreY
+  const at = across ? scrollX[slot] : scrollY[slot]
   const track = view - INSET * 2 - (moreX > 0.5 && moreY > 0.5 ? BAND : 0)
   if (more <= 0.5 || track <= 0) return null
   const length = min(max(track * view / (view + more), min(SHORTEST, track)), track)

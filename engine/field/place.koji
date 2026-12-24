@@ -82,7 +82,8 @@ export function nearest(field: Field, x: f32, y: f32, mut type: Type): usize {
 
 function bar(field: Field, at: usize, thick: f32, mut type: Type): Mark {
   const { x, y } = type.spot(field.run, at, field.box.w)
-  return { x, y, w: thick, h: type.room(type.run('', field.style), f32.MAX).height }
+  const empty = type.run('', field.style)
+  return { x, y, w: thick, h: type.room(empty, f32.MAX).height }
 }
 
 // A box for each line that some of the selection is on.

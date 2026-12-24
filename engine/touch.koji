@@ -4,7 +4,7 @@ import { Engine } from './engine'
 import { plain } from './keys'
 import { focus, key, pasteInto } from './touch/focus'
 import { barsAt } from './touch/bars'
-import { move, point, press, release, wheel } from './touch/point'
+import { moves, point, press, release, wheel } from './touch/point'
 import { DOWN, FOCUS, Happened, KEY, LEAVE, MOVE, PASTE, UP, WHEEL } from './rim'
 import { Told } from './tell'
 
@@ -51,6 +51,8 @@ export class Touch {
   cursor: u32 = 0
   copied: string | null = null
   pastes: bool = false
+  // Orders of the driver's that mean nothing here, each said once.
+  unknown: string[]
 }
 
 export type Bars = { id: u32, since: f64 }
@@ -64,7 +66,7 @@ export function happened(mut engine: Engine, what: Happened, typed: string, now:
     _ => {},
   }
   match (what.what) {
-    MOVE => move(mut engine, what.mods, now),
+    MOVE => moves(mut engine, what.mods, now),
     LEAVE => {
       engine.touch.here = false
       point(mut engine)

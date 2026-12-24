@@ -45,6 +45,11 @@ export class Engine {
     return does
   }
 
+  // What time alone does. When there is more of it, or Infinity.
+  tick(now: f64): f64 {
+    return tick(mut this, now)
+  }
+
   // Draws, if there is anything new. Ask it when the display is ready.
   frame(now: f64): bool {
     tick(mut this, now)

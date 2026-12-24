@@ -100,7 +100,7 @@ function tellPointer(mut engine: Engine, id: u32, phase: string, mods: u32) {
   engine.touch.told.push(about(engine, { what: 'pointer', text: phase.clone(), x, y, mods }, slot))
 }
 
-export function move(mut engine: Engine, mods: u32, now: f64) {
+export function moves(mut engine: Engine, mods: u32, now: f64) {
   engine.touch.here = true
   if (engine.touch.held != 0) {
     dragBar(mut engine, now)

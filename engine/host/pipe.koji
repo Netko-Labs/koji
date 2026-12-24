@@ -1,0 +1,67 @@
+// Lines from a driver, one at a time and where they were read: a tree can be megabytes.
+
+extern function read(file: i32, mut into: u8[], size: usize): isize
+extern function memchr(bytes: u8[], byte: i32, count: usize): usize
+extern function fcntl(file: i32, what: i32, how: i32): i32
+
+// What Linux lets a pipe hold without asking for more rights. It is 64 KB otherwise, a sixteenth of it.
+const ROOM: usize = 1 << 20
+const SET_SIZE: i32 = 1031
+const NEWLINE: u8 = 10
+
+export class Pipe {
+  file: i32 = 0
+  held: u8[]
+  chunk: u8[]
+  // How far it was given out, and up to where there is no end of a line.
+  from: usize = 0
+  seen: usize = 0
+
+  static of(file: i32): Pipe {
+    let pipe = new Pipe()
+    pipe.file = file
+    pipe.chunk.resize(ROOM, 0)
+    fcntl(file, SET_SIZE, i32(ROOM))
+    return pipe
+  }
+
+  // Reads what is there. False once nothing more will come.
+  fill(): bool {
+    if (this.from == this.held.length) {
+      this.held.clear()
+    } else if (this.from > 0) {
+      this.held = this.held[this.from:].clone()
+    }
+    this.seen -= this.from
+    this.from = 0
+    const size = read(this.file, mut this.chunk, ROOM)
+    if (size <= 0) return false
+    this.held.append(this.chunk[:usize(size)])
+    return true
+  }
+
+  // Where the next whole line ends, or null. `line` is that line until `next` is asked again.
+  next(): usize | null {
+    const length = this.held.length
+    while (this.seen < length) {
+      if (this.held[this.seen] == NEWLINE) return this.seen
+      this.seen += 1
+    }
+    return null
+  }
+
+  line(end: usize): view u8[] {
+    return this.held[this.from:end]
+  }
+
+  // It has been dealt with.
+  pass(end: usize) {
+    this.from = end + 1
+    this.seen = end + 1
+  }
+
+  // Whether the beginning of a line is there and its end is not.
+  waits(): bool {
+    return this.from < this.held.length
+  }
+}
