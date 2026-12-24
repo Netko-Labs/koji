@@ -2,9 +2,10 @@
 // `koji run engine/rim/try.koji` shows it; TRY=one, scroll, all or size draws FRAMES of a kind and says.
 
 import { env } from 'std/env'
+import { textOf } from 'std/lines'
 import {
-  ATLAS, BOX, CLOSE, DOWN, Draw, GLYPH, Happened, KEY, LEAVE, MOVE, SHADOW, SIZE, Shape, WHEEL,
-  rim_close, rim_cursor, rim_draw, rim_event, rim_glyph, rim_open, rim_ready, rim_shapes, rim_text, rim_wait,
+  CLOSE, CTRL, DOWN, Draw, GLYPH, Happened, KEY, LEAVE, MOVE, PASTE, SHADOW, SIZE, Shape, WHEEL,
+  rim_close, rim_copy, rim_cursor, rim_draw, rim_event, rim_glyph, rim_open, rim_paste, rim_ready, rim_shapes, rim_text, rim_wait,
 } from '../rim'
 
 extern function clock_gettime(clock: i32, mut into: i64[]): i32
@@ -119,7 +120,6 @@ function main() {
   let event: Happened = {}
   let none: u8[] = []
   let typed: u8[] = []
-  typed.resize(48, 0)
   let news = false
   let drawn: u32 = 0
   let start: f64 = 0
@@ -145,9 +145,15 @@ function main() {
         wall.scroll = max(wall.scroll + event.y, 0)
         news = true
       }
-      if (event.what == KEY) {
-        const length = rim_text(mut typed, typed.length)
-        console.log(`key ${event.key} mods ${event.mods} types ${length} bytes`)
+      if (event.what == KEY || event.what == PASTE) {
+        const length = rim_text(mut typed, 0)
+        typed.resize(length, 0)
+        rim_text(mut typed, typed.length)
+        console.log(`${event.what == KEY ? 'key' : 'paste'} ${event.key} mods ${event.mods}: ${textOf(typed) ?? '?'}`)
+        if (event.what == KEY && event.mods == CTRL) {
+          if (event.key == 99) rim_copy('麹 from the rim'.bytes(), 16)
+          if (event.key == 118) rim_paste()
+        }
       }
     }
     if (rim_ready() == 0) continue

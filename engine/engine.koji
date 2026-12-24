@@ -1,12 +1,15 @@
-// The engine: a window, and what is in it. A driver in another program talks to it in lines (`host.koji`), and
-// an app in Koji has it inside.
+// The engine: what is in a window, and what happens there. A driver in another program talks to it in lines
+// (`host.koji`), and an app in Koji can have it inside.
 
 import { Fields } from './field'
 import { arrange } from './flex'
+import { Look } from './look'
 import { Painter } from './paint'
 import { Reader } from './read'
-import { Touch } from './touch'
-import { Tree } from './tree'
+import { Happened, SIZE } from './rim'
+import { Touch, happened } from './touch'
+import { heard, settle, tellChanges, tick } from './touch/settle'
+import { NONE, Tree } from './tree'
 import { Type } from './type'
 
 export class Engine {
@@ -18,12 +21,70 @@ export class Engine {
   painter: Painter
   width: f32 = 0
   height: f32 = 0
+  // Whether the window has another size than in the last frame.
+  sized: bool = false
 
-  // Draws, if there is anything new and the display is ready for it.
-  frame() {
-    if (!this.tree.news) return
+  lookOf(slot: u32): view Look {
+    return this.reader.looks[this.tree.look[slot]]
+  }
+
+  // Something happened in the window at `now`, in milliseconds. `typed` is what a key types, or what is pasted.
+  take(what: Happened, typed: string, now: f64) {
+    if (what.what == SIZE) {
+      this.resize(what.x, what.y, what.scale)
+      return
+    }
+    happened(mut this, what, typed, now)
+    tellChanges(mut this)
+  }
+
+  // A tree or a patch. False if it makes no sense: ask the driver for all of it.
+  read(line: string, now: f64): bool {
+    const does = this.reader.take(line, mut this.tree, mut this.type, mut this.fields)
+    heard(mut this, now)
+    return does
+  }
+
+  // What time alone does. When there is more of it, or Infinity.
+  tick(now: f64): f64 {
+    return tick(mut this, now)
+  }
+
+  // Draws, if there is anything new. Ask it when the display is ready.
+  frame(now: f64): bool {
+    tick(mut this, now)
+    if (!this.tree.news || this.tree.root == NONE || this.width == 0) return false
+    const moved = this.tree.state[this.tree.root] != 0 || this.sized
+    this.sized = false
     arrange(mut this.tree, this.reader.looks, mut this.type, this.width, this.height)
+    settle(mut this, moved)
     this.painter.draw(mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
+    if (this.type.crowded()) this.sweep()
+    return true
+  }
+
+  private resize(width: f32, height: f32, scale: f32) {
+    if (scale != this.type.scale) {
+      this.type.rescale(scale)
+      this.touch.told.push({ what: 'scale', x: scale })
+    } else if (width == this.width && height == this.height) {
+      return
+    }
+    this.width = width
+    this.height = height
+    this.sized = true
+    this.tree.news = true
+  }
+
+  private sweep() {
+    for (const [slot, kind] of this.tree.kind[:usize(this.tree.top)].entries()) {
+      if (kind == 'text' && this.tree.says[slot] != NONE) this.type.keep(this.tree.says[slot])
+    }
+    for (const { slot, run, placeholder } of this.fields.all) {
+      if (slot == NONE) continue
+      this.type.keep(run)
+      this.type.keep(placeholder)
+    }
     this.type.sweep()
   }
 }

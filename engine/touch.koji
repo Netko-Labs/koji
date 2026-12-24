@@ -1,17 +1,90 @@
 // What the pointer and the keyboard do to what is shown, and what the driver hears of it.
 
-import { Fields } from './field'
-import { Look } from './look'
-import { Happened } from './rim'
-import { Tree } from './tree'
-import { Type } from './type'
-import { Event } from 'std/event'
+import { Engine } from './engine'
+import { plain } from './keys'
+import { focus, key, pasteInto } from './touch/focus'
+import { barsAt } from './touch/bars'
+import { moves, point, press, release, wheel } from './touch/point'
+import { DOWN, FOCUS, Happened, KEY, LEAVE, MOVE, PASTE, UP, WHEEL } from './rim'
+import { Told } from './tell'
 
+// Elements are kept by the driver's number, for a place in the tree can be another's by the next event. 0 is none.
 export class Touch {
-  // What the driver is to hear, in order.
-  events: Event[]
+  x: f32 = 0
+  y: f32 = 0
+  // Whether the pointer is over the window, and whether the window has the keyboard.
+  here: bool = false
+  active: bool = false
+  // Whether the keyboard moved the focus last, and not the pointer.
+  keyed: bool = false
+  // What a release is a press of, what hears all of a drag, and the field whose text is being selected.
+  claim: u32 = 0
+  dragged: u32 = 0
+  selecting: u32 = 0
+  // Presses in a row, for words and lines.
+  clicks: u32 = 0
+  pressedAt: u32 = 0
+  pressX: f32 = 0
+  pressY: f32 = 0
+  // Who was told that the pointer came.
+  hovering: u32[]
+  // Kept from `spilling` until something moves.
+  spills: bool[]
+  stale: bool = true
+  // What the driver was told of who has the keyboard: whether that is a field.
+  typing: bool = false
+  // When the caret was last moved.
+  since: f64 = 0
+  // Views that scrolled since the last frame, and those whose bars show, and since when.
+  scrolled: u32[]
+  bars: Bars[]
+  // Whose bars the pointer is at.
+  near: u32 = 0
+  // The bar that is dragged: whose, along which side, and how far into it it was taken.
+  held: u32 = 0
+  across: bool = false
+  grip: f32 = 0
+  // Where each view is that wants to know.
+  rooms: Map<u32, [f32, f32, f32, f32]>
+  // ---- for whoever has the window ----
+  told: Told[]
+  cursor: u32 = 0
+  copied: string | null = null
+  pastes: bool = false
+  // Orders of the driver's that mean nothing here, each said once.
+  unknown: string[]
+}
 
-  take(what: Happened, typed: string, mut tree: Tree, looks: Look[], mut type: Type, mut fields: Fields) {
-    panic('not written yet')
+export type Bars = { id: u32, since: f64 }
+
+export function happened(mut engine: Engine, what: Happened, typed: string, now: f64) {
+  match (what.what) {
+    MOVE | DOWN | UP | WHEEL => {
+      engine.touch.x = what.x
+      engine.touch.y = what.y
+    },
+    _ => {},
+  }
+  match (what.what) {
+    MOVE => moves(mut engine, what.mods, now),
+    LEAVE => {
+      engine.touch.here = false
+      point(mut engine)
+      barsAt(mut engine, now)
+    },
+    WHEEL => wheel(mut engine, what.x, what.y, now),
+    DOWN => press(mut engine, what.key, what.mods, what.millis, now),
+    UP => release(mut engine, what.key, what.mods, now),
+    KEY => key(mut engine, plain(what.key), what.mods, typed, now),
+    PASTE => pasteInto(mut engine, typed, now),
+    FOCUS => {
+      engine.touch.active = what.key != 0
+      engine.touch.since = now
+      const slot = engine.tree.focused
+      engine.tree.ring = false
+      focus(mut engine, slot, engine.touch.keyed, now)
+      engine.touch.told.push({ what: 'active', on: engine.touch.active })
+    },
+    _ => {},
   }
 }

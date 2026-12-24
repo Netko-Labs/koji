@@ -1,0 +1,172 @@
+// What an element says of itself, apart from its id and what is in it, is the same bytes for the same look. So
+// the bytes are kept, and an element is known by them without being read: first as the one that came after the
+// one before it the last time, then by their hash.
+
+import { byte, CLOSES, COMMA, QUOTE, readId, stands, textEnd } from './bytes'
+import { propAt, readLook } from './props'
+import { Look } from '../look'
+import { Kind, NONE } from '../tree'
+import { Style } from '../type'
+
+type Head = {
+  kind: Kind,
+  // Whether nothing goes inside, not even an empty list.
+  leaf: bool,
+  // In `text`: what is in front of the id, and from `id` on what is behind it. The same where there is no id.
+  from: usize,
+  id: usize,
+  end: usize,
+  // What came after it the last time, and the time before that.
+  next: u32 = NONE,
+  other: u32 = NONE,
+}
+
+// An element that begins in a line: its head, which is its look, its id or 0, and where what is in it begins.
+export type Found = { head: u32, id: u32, at: usize }
+
+type Outline = { kind: Kind, leaf: bool, props: usize, id: usize, idEnd: usize, end: usize }
+
+const START = '{"type":"'
+const PROPS = ',"props":{'
+const INSIDE = '},"children":['
+
+export class Heads {
+  all: Head[]
+  styles: Style[]
+  text: u8[]
+  known: Map<string, u32>
+  last: u32 = NONE
+  // Props and elements that were complained about.
+  said: Set<string>
+
+  // The view or the text that begins at `at`. Null if there is none, or it is an input.
+  find(line: string, at: usize, mut looks: Look[]): Found | null {
+    const bytes = line.bytes()
+    if (this.last != NONE) {
+      const { next, other } = this.all[this.last]
+      if (const found = this.is(next, bytes, at)) {
+        this.last = next
+        return found
+      }
+      if (const found = this.is(other, bytes, at)) {
+        this.expect(other)
+        return found
+      }
+    }
+    const it = outline(line, at)
+    if (it == null || it.kind == 'input') return null
+    const name = `${line[at:it.id]} ${line[it.idEnd:it.end]}`
+    const head = this.known.get(name) ?? this.add(line, at, it, name, mut looks)
+    if (head == NONE) return null
+    this.expect(head)
+    return { head, id: it.id == it.idEnd ? 0 : readId(bytes, it.id)[0], at: it.end }
+  }
+
+  // The look of an input, whose props from `start` on are `name` without what is typed in it.
+  field(line: string, start: usize, name: string, mut looks: Look[]): u32 {
+    if (const head = this.known.get(name)) return head
+    const look = readLook('input', line, start)
+    return look == null ? NONE : this.keep({ kind: 'input', leaf: true, from: 0, id: 0, end: 0 }, look.clone(), name, mut looks)
+  }
+
+  private expect(head: u32) {
+    if (this.last != NONE && this.all[this.last].next != head) {
+      this.all[this.last].other = this.all[this.last].next
+      this.all[this.last].next = head
+    }
+    this.last = head
+  }
+
+  private is(head: u32, bytes: u8[], at: usize): Found | null {
+    if (head == NONE) return null
+    const { from, id, end } = this.all[head]
+    if (!stands(bytes, at, this.text[from:id])) return null
+    if (id == end) return { head, id: 0, at: at + (end - from) }
+    const [number, behind] = readId(bytes, at + (id - from))
+    if (number == 0 || !stands(bytes, behind, this.text[id:end])) return null
+    return { head, id: number, at: behind + (end - id) }
+  }
+
+  private add(line: string, at: usize, it: Outline, name: string, mut looks: Look[]): u32 {
+    const look = readLook(it.kind, line, it.props)
+    if (look == null) return NONE
+    if (it.kind == 'view' && it.leaf) this.complain(`<${line[at + START.length:it.props - PROPS.length - 1]}>`)
+    const from = this.text.length
+    this.text.append(line.bytes()[at:it.id])
+    const id = this.text.length
+    if (it.idEnd > it.id) this.text.append(line.bytes()[it.idEnd:it.end])
+    return this.keep({ kind: it.kind, leaf: it.leaf, from, id, end: this.text.length }, look.clone(), name, mut looks)
+  }
+
+  private complain(what: string) {
+    if (this.said.add(what.clone())) console.error(`the engine does not know: ${what}`)
+  }
+
+  private keep(head: Head, move look: Look, name: string, mut looks: Look[]): u32 {
+    if (look.unknown != '') this.complain(look.unknown)
+    const { size, weight, lineHeight, mono, display, tabular, italic, truncate } = look
+    this.styles.push({ size, weight, lineHeight, mono, display, tabular, italic, truncate })
+    looks.push(move look)
+    this.all.push(head)
+    this.known.set(name.clone(), u32(this.all.length) - 1)
+    return u32(this.all.length) - 1
+  }
+}
+
+// Where the parts of an element are that begins at `at`.
+export function outline(line: string, at: usize): Outline | null {
+  const bytes = line.bytes()
+  if (!stands(bytes, at, START.bytes())) return null
+  const name = at + START.length
+  const nameEnd = textEnd(bytes, name)
+  const kind = kindOf(line[name:nameEnd])
+  const props = nameEnd + 1 + PROPS.length
+  if (!stands(bytes, nameEnd + 1, PROPS.bytes())) return null
+  let it: Outline = { kind: kind ?? 'view', leaf: kind == null || kind == 'input', props, id: 0, idEnd: 0, end: 0 }
+  let next = props
+  while (byte(bytes, next) != CLOSES) {
+    const prop = propAt(bytes, next)
+    if (prop == null) return null
+    if (line[prop.name:prop.nameEnd] == 'id' && bytes[prop.value] == QUOTE) {
+      it.id = prop.value + 1
+      it.idEnd = prop.end - 1
+    }
+    next = prop.end + usize(bytes[prop.end] == COMMA)
+  }
+  it.end = next + 1
+  if (!it.leaf) {
+    if (!stands(bytes, next, INSIDE.bytes())) return null
+    it.end = next + INSIDE.length
+  }
+  if (it.id == 0) {
+    it.id = it.end
+    it.idEnd = it.end
+  }
+  return it
+}
+
+function kindOf(name: string): Kind | null {
+  return match (name) { 'view' => 'view', 'text' => 'text', 'input' => 'input', _ => null }
+}
+
+test 'a head is known by its bytes, wherever its id is' {
+  let heads = new Heads()
+  let looks: Look[] = []
+  const line = '{"type":"view","props":{"gap":2,"id":"7","flex":1},"children":[{"type":"text","props":{"id":"8"},"children":["a"]}]}'
+  const view = heads.find(line, 0, mut looks) ?? panic('no view')
+  assert view.id == 7 && looks[view.head].gapX == 2 && looks[view.head].flex == 1
+  const text = heads.find(line, view.at, mut looks) ?? panic('no text')
+  assert text.id == 8 && line[text.at:] == '"a"]}]}'
+  const again = heads.find(line, 0, mut looks) ?? panic('no view again')
+  assert again.head == view.head && again.at == view.at && heads.all.length == 2
+  const guessed = heads.find(line, view.at, mut looks) ?? panic('no text again')
+  assert guessed.head == text.head && guessed.id == 8 && guessed.at == text.at
+}
+
+test 'what is no element is refused' {
+  let heads = new Heads()
+  let looks: Look[] = []
+  for (const bad of ['', '{', '{"type":"view"}', '{"type":"view","props":{"id":"1"', '{"type":"view","props":{"id":"1"}}', '{"type":"input","props":{"id":"1"}}']) {
+    assert heads.find(bad, 0, mut looks) == null
+  }
+}

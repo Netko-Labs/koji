@@ -97,6 +97,14 @@ test 'it' {
   assert shelf.take() == ['a']
   assert shelf.names.length == 0
 }
+// === a number swapped where it is
+test 'it' {
+  let counts: u32[] = [3, 4]
+  let open = true
+  assert replace(mut counts[1], counts[0] + 6) == 4
+  assert counts == [3, 9]
+  assert replace(mut open, false) && !open
+}
 // === a key function reads another field
 class Board {
   names: string[]

@@ -1,0 +1,169 @@
+// The keyboard: who has it, and what each key does there.
+
+import { Engine } from '../engine'
+import { show } from '../field'
+import { insert, key as keyInto, pasted, remove, selected } from '../field/edit'
+import { ENTER, SPACE, TAB, nameOf } from '../keys'
+import { ALT, CTRL, LOGO, REPEAT, SHIFT } from '../rim'
+import { NONE, PAINT } from '../tree'
+import { about, around, scrollTo } from './point'
+import { corner } from './under'
+
+// Gives the keyboard to an element, or to none. `keyed` is whether the keyboard asked for that.
+export function focus(mut engine: Engine, slot: u32, keyed: bool, now: f64) {
+  const was = engine.tree.focused
+  const isField = slot != NONE && engine.tree.kind[slot] == 'input'
+  const ring = keyed && engine.touch.active && slot != NONE && !isField
+  engine.touch.keyed = keyed
+  if (was != slot || ring != engine.tree.ring || isField) {
+    if (was != NONE) engine.tree.mark(was, PAINT)
+    if (slot != NONE) engine.tree.mark(slot, PAINT)
+  }
+  if (was != slot) engine.touch.since = now
+  engine.tree.focused = slot
+  engine.tree.ring = ring
+}
+
+// The driver hears when a field takes the keyboard and when none has it any more.
+export function tellTyping(mut engine: Engine) {
+  const slot = engine.tree.focused
+  const typing = slot != NONE && engine.tree.kind[slot] == 'input'
+  if (typing == engine.touch.typing) return
+  engine.touch.typing = typing
+  engine.touch.told.push({ what: 'typing', on: typing })
+}
+
+export function key(mut engine: Engine, key: u32, mods: u32, typed: string, now: f64) {
+  const slot = engine.tree.focused
+  if (slot != NONE && engine.tree.kind[slot] == 'input') {
+    keyInField(mut engine, slot, key, mods, typed, now)
+    return
+  }
+  const name = nameOf(key, typed)
+  if (name == '') return
+  const types = typed == '' || typed.bytes()[0] < 32 || typed.bytes()[0] == 127 ? null : typed.clone()
+  if (slot != NONE && engine.lookOf(slot).onKeyDown) {
+    engine.touch.told.push({ what: 'keydown', node: engine.tree.id[slot], text: name, typed: types, mods })
+    return
+  }
+  const bare = mods & (CTRL | ALT | LOGO) == 0
+  if (key == TAB && bare) {
+    tab(mut engine, mods & SHIFT != 0, now)
+    return
+  }
+  if ((key == ENTER || key == SPACE) && bare && mods & SHIFT == 0 && slot != NONE) {
+    if (mods & REPEAT == 0) engine.touch.told.push(about(engine, { what: 'press' }, slot))
+    return
+  }
+  const hears = lastWindowKey(engine)
+  if (hears != NONE) engine.touch.told.push({ what: 'windowkey', node: engine.tree.id[hears], text: name, typed: types, mods })
+}
+
+function keyInField(mut engine: Engine, slot: u32, key: u32, mods: u32, typed: string, now: f64) {
+  const says = engine.tree.says[slot]
+  const { onSubmit, onKey } = engine.lookOf(slot)
+  const node = engine.tree.id[slot]
+  engine.touch.since = now
+  match (keyInto(mut engine.fields.all[says], key, mods, typed, mut engine.type)) {
+    'changed' => changed(mut engine, slot),
+    'moved' => engine.tree.mark(slot, PAINT),
+    'submit' => { if (onSubmit) engine.touch.told.push({ what: 'submit', node, text: engine.fields.all[says].text.clone() }) },
+    'escape' => { if (onKey) engine.touch.told.push({ what: 'key', node, text: 'Escape' }) },
+    'up' => { if (onKey) engine.touch.told.push({ what: 'key', node, text: 'ArrowUp' }) },
+    'down' => { if (onKey) engine.touch.told.push({ what: 'key', node, text: 'ArrowDown' }) },
+    'next' => tab(mut engine, false, now),
+    'previous' => tab(mut engine, true, now),
+    'copy' => copy(mut engine, says),
+    'cut' => {
+      copy(mut engine, says)
+      const [from, to] = selected(engine.fields.all[says])
+      remove(mut engine.fields.all[says], from, to)
+      changed(mut engine, slot)
+    },
+    'paste' => engine.touch.pastes = true,
+    'nothing' | 'handled' => {},
+  }
+}
+
+function copy(mut engine: Engine, says: u32) {
+  const field = engine.fields.all[says]
+  const [from, to] = selected(field)
+  engine.touch.copied = field.text[from:to].clone()
+}
+
+function changed(mut engine: Engine, slot: u32) {
+  const says = engine.tree.says[slot]
+  show(mut engine.fields.all[says], mut engine.tree, mut engine.type)
+  engine.tree.mark(slot, PAINT)
+  engine.fields.report(says)
+}
+
+export function pasteInto(mut engine: Engine, text: string, now: f64) {
+  const slot = engine.tree.focused
+  if (slot == NONE || engine.tree.kind[slot] != 'input') return
+  const says = engine.tree.says[slot]
+  const { readOnly, multiline } = engine.fields.all[says]
+  const taken = pasted(text, multiline)
+  if (readOnly || taken == '') return
+  engine.touch.since = now
+  insert(mut engine.fields.all[says], taken)
+  changed(mut engine, slot)
+}
+
+// ---- Tab ----
+
+function stops(engine: Engine, slot: u32, mut out: u32[]) {
+  const kind = engine.tree.kind[slot]
+  if (kind == 'text') return
+  if (kind == 'input' || engine.lookOf(slot).focusable) out.push(slot)
+  let inside = engine.tree.first[slot]
+  while (inside != NONE) {
+    stops(engine, inside, mut out)
+    inside = engine.tree.after[inside]
+  }
+}
+
+function tab(mut engine: Engine, back: bool, now: f64) {
+  let all: u32[] = []
+  if (engine.tree.root != NONE) stops(engine, engine.tree.root, mut all)
+  if (all.length == 0) return
+  const at = all.indexOf(engine.tree.focused)
+  const next = at == null ? (back ? all.length - 1 : 0) : back ? (at + all.length - 1) % all.length : (at + 1) % all.length
+  focus(mut engine, all[next], true, now)
+  reveal(mut engine, all[next], now)
+}
+
+// Scrolls what is around an element no more than it takes to see all of it.
+export function reveal(mut engine: Engine, slot: u32, now: f64) {
+  let at = engine.tree.parent[slot]
+  while (at != NONE) {
+    const { scroll, scrollX } = engine.lookOf(at)
+    if (scroll || scrollX) {
+      const [of, view] = [corner(engine.tree, slot), corner(engine.tree, at)]
+      const right = nearestTo(of.x - view.x, engine.tree.w[slot], engine.tree.w[at])
+      const down = nearestTo(of.y - view.y, engine.tree.h[slot], engine.tree.h[at])
+      scrollTo(mut engine, at, engine.tree.scrollX[at] + right, engine.tree.scrollY[at] + down, now)
+    }
+    at = engine.tree.parent[at]
+  }
+}
+
+function nearestTo(from: f32, long: f32, room: f32): f32 {
+  if (from < 0) return from + long > room ? 0 : from
+  return from + long > room ? min(from + long - room, from) : 0
+}
+
+function lastWindowKey(engine: Engine): u32 {
+  if (!engine.reader.looks.some(look => look.onWindowKey)) return NONE
+  return engine.tree.root == NONE ? NONE : lastInside(engine, engine.tree.root)
+}
+
+function lastInside(engine: Engine, slot: u32): u32 {
+  let inside = engine.tree.last[slot]
+  while (inside != NONE) {
+    const found = lastInside(engine, inside)
+    if (found != NONE) return found
+    inside = engine.tree.before[inside]
+  }
+  return engine.tree.kind[slot] == 'view' && engine.lookOf(slot).onWindowKey ? slot : NONE
+}

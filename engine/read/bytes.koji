@@ -1,0 +1,55 @@
+// Compact JSON, as both drivers write it, read where it stands. What is behind the end of a line reads as 0.
+
+extern function memcmp(a: u8[], b: u8[], size: usize): i32
+
+export const QUOTE: u8 = 34
+export const COMMA: u8 = 44
+export const COLON: u8 = 58
+export const LIST: u8 = 91
+export const BACKSLASH: u8 = 92
+export const LIST_END: u8 = 93
+export const OPENS: u8 = 123
+export const CLOSES: u8 = 125
+
+const ZERO: u8 = 48
+const NINE: u8 = 57
+const R: u8 = 114
+// React's texts without an element of their own are r1, r2 and so on.
+const RAW: u32 = 0x80000000
+
+export function byte(bytes: u8[], at: usize): u8 {
+  return at < bytes.length ? bytes[at] : 0
+}
+
+// Whether `what` is what stands at `at`.
+export function stands(bytes: u8[], at: usize, what: u8[]): bool {
+  return at + what.length <= bytes.length && memcmp(bytes[at:], what, what.length) == 0
+}
+
+// The id that begins at `at`, and where the quote after it is. 0 is no id.
+export function readId(bytes: u8[], start: usize): [u32, usize] {
+  let at = start
+  let id: u32 = 0
+  const raw = byte(bytes, at) == R
+  if (raw) at += 1
+  while (ZERO <= byte(bytes, at) <= NINE) {
+    id = id.wrapMul(10).wrapAdd(u32(bytes[at] - ZERO))
+    at += 1
+  }
+  if (byte(bytes, at) != QUOTE) return [0, at]
+  return [raw ? id | RAW : id, at]
+}
+
+// Where the quote is that ends the text which `at` is in.
+export function textEnd(bytes: u8[], start: usize): usize {
+  let at = start
+  while (at < bytes.length && bytes[at] != QUOTE) at += bytes[at] == BACKSLASH ? 2 : 1
+  return min(at, bytes.length)
+}
+
+test 'ids of both kinds' {
+  assert readId('12"'.bytes(), 0) == [12, 2]
+  assert readId('"r3"'.bytes(), 1) == [RAW | 3, 3]
+  assert readId('x1"'.bytes(), 0)[0] == 0 && readId('12'.bytes(), 0)[0] == 0
+  assert textEnd('a\\"b"c'.bytes(), 0) == 4 && textEnd('ab\\'.bytes(), 0) == 3
+}

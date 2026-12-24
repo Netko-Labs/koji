@@ -229,7 +229,7 @@ int32_t gpu_opened(void) {
     start.running = false;
     if (start.asks) unsetenv(SELECT);
   }
-  return start.failed;
+  return start.failed || !gpu.device ? -1 : 0;
 }
 
 void gpu_close(void) {

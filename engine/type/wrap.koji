@@ -1,0 +1,102 @@
+// Where lines end that are too long, as mirin's host has it: at the last place a line may end, or in the
+// middle of a word that has no such place.
+
+import { BLANK } from './ink'
+import { BYTE, MAY, MUST } from './words'
+
+// Glyphs from `from` up to `to`. `start` is the pen of the first, `end` where what is seen of them ends.
+export type Row = { from: usize, to: usize, start: f32, end: f32 }
+
+// `pens`, `inks` and `bytes` are a run's glyphs, and `last` is the pen after them.
+export function rowsOf(pens: f32[], inks: u32[], bytes: u32[], last: f32, width: f32, mut rows: Row[]) {
+  rows.clear()
+  let from: usize = 0
+  while (true) {
+    let to = from
+    while (to < bytes.length && (to == from || bytes[to] & MUST == 0)) to += 1
+    // The glyph of the line feed ends its own line.
+    const fed = to < bytes.length
+    const past = fed ? to - 1 : to
+    rowsWithin(pens, inks, bytes, from, past, fed ? pens[past] : last, width, mut rows)
+    if (!fed) return
+    from = to
+  }
+}
+
+function rowsWithin(
+  pens: f32[],
+  inks: u32[],
+  bytes: u32[],
+  from: usize,
+  to: usize,
+  last: f32,
+  width: f32,
+  mut rows: Row[],
+) {
+  let start = from
+  let open: f32 = 0
+  let may = from
+  let at = from
+  while (last - open > width && at < to) {
+    const byte = bytes[at] & BYTE
+    let next = at + 1
+    while (next < to && bytes[next] & BYTE == byte) next += 1
+    if (bytes[at] & MAY != 0) may = at
+    const after = next < to ? pens[next] : last
+    if (after - open > width && at > start) {
+      const cut = may > start ? may : at
+      rows.push({ from: start, to: cut, start: open, end: inkEnd(pens, inks, start, cut) })
+      start = cut
+      open = pens[cut]
+    }
+    at = next
+  }
+  rows.push({ from: start, to, start: open, end: last })
+}
+
+function inkEnd(pens: f32[], inks: u32[], from: usize, to: usize): f32 {
+  let at = to
+  while (at > from + 1 && inks[at - 1] == BLANK) at -= 1
+  return pens[at]
+}
+
+// The widest word, and one more so that a sum that is off by a hair breaks none.
+export function leastOf(pens: f32[], inks: u32[], last: f32): f32 {
+  let widest: f32 = 0
+  let open: f32 = 0
+  let inside = false
+  for (const [i, ink] of inks.entries()) {
+    if (ink == BLANK) {
+      if (inside) widest = max(widest, pens[i] - open)
+      inside = false
+    } else if (!inside) {
+      open = pens[i]
+      inside = true
+    }
+  }
+  if (inside) widest = max(widest, last - open)
+  return widest > 0 ? ceil(widest) + 1 : 0
+}
+
+// The space it ends with has to fit, though it does not count for what is in the middle or on the right.
+test 'a line ends at the last place it may' {
+  // Every glyph is 10 wide: "aa bb cc", and then "aaaaa".
+  let pens: f32[] = [f32(i) * 10 for i of 0..8]
+  let inks: u32[] = [1, 1, 0, 1, 1, 0, 1, 1]
+  let bytes: u32[] = [0, 1, 2, 3 | MAY, 4, 5, 6 | MAY, 7]
+  let rows: Row[] = []
+  rowsOf(pens, inks, bytes, 80, 1000, mut rows)
+  assert rows == [{ from: 0, to: 8, start: 0, end: 80 }]
+  rowsOf(pens, inks, bytes, 80, 60, mut rows)
+  assert rows == [{ from: 0, to: 6, start: 0, end: 50 }, { from: 6, to: 8, start: 60, end: 80 }]
+  rowsOf(pens[:5], [1, 1, 1, 1, 1], [0, 1, 2, 3, 4], 50, 25, mut rows)
+  assert [row.from for row of rows] == [0, 2, 4]
+}
+
+test 'a line feed ends a line' {
+  let rows: Row[] = []
+  rowsOf([0, 10, 0], [1, 0, 1], [0, 1, 2 | MUST], 10, 1000, mut rows)
+  assert rows == [{ from: 0, to: 1, start: 0, end: 10 }, { from: 2, to: 3, start: 0, end: 10 }]
+  rowsOf([0, 0], [0, 1], [0, 1 | MUST], 10, 1000, mut rows)
+  assert rows.length == 2 && rows[0].to == 0
+}

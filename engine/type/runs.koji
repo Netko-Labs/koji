@@ -1,0 +1,157 @@
+// Texts that were set, each once for its bytes and its style.
+
+extern function memcmp(a: u8[], b: u8[], size: usize): i32
+
+export type Run = {
+  style: u32,
+  // Where its bytes and its glyphs are in what all runs share.
+  text: u32,
+  length: u32,
+  first: u32,
+  count: u32,
+  // Of its widest line, and the pen after its last glyph, in logical pixels.
+  width: f32,
+  last: f32,
+  // From the top of a line to what its letters stand on.
+  base: f32,
+  lines: u32,
+  tag: u32,
+  kept: bool,
+}
+
+const FREE: u64 = 0
+// The style of a run that nobody will ask for.
+const GONE: u32 = u32.MAX
+const SLOTS: usize = 1024
+// Fewer than this are never too many.
+const FEW: usize = 4096
+const SPREAD: u64 = 0x517cc1b727220a95
+
+export class Runs {
+  all: Run[]
+  text: string
+  pens: f32[]
+  inks: u32[]
+  bytes: u32[]
+  // A tag and one more than the number of a run, or FREE.
+  slots: u64[]
+  spare: u32[]
+  live: usize = 0
+  // How many there were after the last sweep.
+  swept: usize = 0
+
+  // The run of a text, or null.
+  find(text: string, style: u32, tag: u32): u32 | null {
+    if (this.slots.length == 0) return null
+    const mask = this.slots.length - 1
+    let at = usize(tag >> 1) & mask
+    while (true) {
+      const slot = this.slots[at]
+      if (slot == FREE) return null
+      if (u32.wrap(slot >> 32) == tag) {
+        const run = u32.wrap(slot) - 1
+        if (this.says(run, text, style)) return run
+      }
+      at = at + 1 & mask
+    }
+  }
+
+  says(run: u32, text: string, style: u32): bool {
+    const { style: its, text: from, length } = this.all[run]
+    if (its != style || usize(length) != text.length) return false
+    return memcmp(this.text.bytes()[usize(from):], text.bytes(), text.length) == 0
+  }
+
+  add(run: Run): u32 {
+    if ((this.live + 1) * 2 > this.slots.length) this.widen()
+    const at = this.spare.pop() ?? u32(this.all.length)
+    if (usize(at) == this.all.length) this.all.push(run) else this.all[at] = run
+    this.live += 1
+    this.place(run.tag, at)
+    return at
+  }
+
+  crowded(): bool {
+    return this.live > max(this.swept * 2, FEW)
+  }
+
+  keep(run: u32) {
+    if (usize(run) < this.all.length) this.all[run].kept = true
+  }
+
+  // Lets go of all that nobody kept, and closes the gaps in what they share.
+  sweep() {
+    const text = replace(mut this.text, '')
+    const pens = replace(mut this.pens, [])
+    const inks = replace(mut this.inks, [])
+    const bytes = replace(mut this.bytes, [])
+    this.live = 0
+    this.spare.clear()
+    for (const at of 0..this.all.length) {
+      const { text: letters, length, first, count, tag, kept } = this.all[at]
+      if (!kept || tag == 0) {
+        this.all[at].tag = 0
+        this.all[at].style = GONE
+        this.spare.push(u32(at))
+        continue
+      }
+      const [from, glyphs] = [usize(letters), usize(first)]
+      const [to, past] = [from + usize(length), glyphs + usize(count)]
+      this.all[at].text = u32(this.text.length)
+      this.all[at].first = u32(this.pens.length)
+      this.all[at].kept = false
+      this.text.append(text[from:to])
+      this.pens.append(pens[glyphs:past])
+      this.inks.append(inks[glyphs:past])
+      this.bytes.append(bytes[glyphs:past])
+      this.live += 1
+    }
+    this.swept = this.live
+    this.fill(this.slots.length)
+  }
+
+  private place(tag: u32, run: u32) {
+    const mask = this.slots.length - 1
+    let at = usize(tag >> 1) & mask
+    while (this.slots[at] != FREE) at = at + 1 & mask
+    this.slots[at] = u64(tag) << 32 | u64(run) + 1
+  }
+
+  private widen() {
+    this.fill(max(this.slots.length * 2, SLOTS))
+  }
+
+  private fill(size: usize) {
+    this.slots.clear()
+    this.slots.resize(size, FREE)
+    for (const at of 0..this.all.length) {
+      const tag = this.all[at].tag
+      if (tag != 0) this.place(tag, u32(at))
+    }
+  }
+}
+
+// What a text in a style is looked for by. Never 0, which is for a run that is gone.
+export function tagOf(text: string, style: u32): u32 {
+  const bytes = text.bytes()
+  let sum = mix(u64(style) << 32 | u64(bytes.length), 0)
+  let at: usize = 0
+  while (at + 8 <= bytes.length) {
+    sum = mix(word(bytes, at), sum)
+    at += 8
+  }
+  let rest: u64 = 0
+  for (const byte of bytes[at:]) rest = rest << 8 | u64(byte)
+  sum = mix(rest, sum)
+  return u32.wrap(sum >> 32) | 1
+}
+
+function word(bytes: u8[], at: usize): u64 {
+  const b = bytes[at:at + 8]
+  const low = u64(b[0]) | u64(b[1]) << 8 | u64(b[2]) << 16 | u64(b[3]) << 24
+  return low | u64(b[4]) << 32 | u64(b[5]) << 40 | u64(b[6]) << 48 | u64(b[7]) << 56
+}
+
+function mix(word: u64, so_far: u64): u64 {
+  return (so_far.rotateLeft(5) ^ word).wrapMul(SPREAD)
+}
