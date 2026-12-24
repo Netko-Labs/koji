@@ -104,13 +104,14 @@ test 'an element that is gone is not pressed' {
 test 'the wheel stops at the end, and what comes under the pointer lights up' {
   let engine = window()
   to(mut engine, MOVE, 10, 100)
-  engine.take({ what: WHEEL, x: 10, y: 100 }, '', 0)
+  engine.take({ what: MOVE, x: 10, y: 100 }, '', 0)
+  engine.take({ what: WHEEL, y: 100 }, '', 0)
   const list = engine.tree.at(LIST)
   assert engine.tree.scrollY[list] == 100 && engine.tree.news && engine.tree.bars[list] == 1
   settle(mut engine, false)
   assert engine.tree.hovered == engine.tree.at(NEXT) && said(mut engine) == 'hover 6 true, scroll 3'
   engine.tree.news = false
-  engine.take({ what: WHEEL, x: 10, y: 100 }, '', 0)
+  engine.take({ what: WHEEL, y: 100 }, '', 0)
   assert !engine.tree.news
   assert engine.tick(1000) == 1020 && engine.tree.bars[list] < 1 && engine.tick(1300) == Infinity && engine.tree.bars[list] == 0
 }

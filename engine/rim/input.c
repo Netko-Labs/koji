@@ -1,7 +1,6 @@
 // The pointer and the keyboard.
 #include <linux/input-event-codes.h>
 #include <locale.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -38,7 +37,7 @@ static struct {
 } keyboard = {.file = -1, .rate = 25, .delay = 600, .next = INT64_MAX};
 
 static void tell(uint32_t what, uint32_t key, uint32_t millis, float x, float y) {
-  happened((RimEvent){.what = what, .key = key, .mods = keyboard.mods, .millis = millis, .x = x, .y = y}, NULL);
+  happened((RimEvent){.what = what, .key = key, .mods = keyboard.mods, .millis = millis, .x = x, .y = y}, NULL, 0);
 }
 
 // ---- the pointer ----
@@ -76,7 +75,8 @@ static void on_leave(void *data, struct wl_pointer *it, uint32_t serial, struct 
   tell(RIM_LEAVE, 0, 0, pointer.x, pointer.y);
 }
 static void on_button(void *data, struct wl_pointer *it, uint32_t serial, uint32_t millis, uint32_t button, uint32_t down) {
-  (void)data, (void)it, (void)serial;
+  (void)data, (void)it;
+  window.touched = serial;
   if (button < BTN_LEFT || button > BTN_MIDDLE) return;
   tell(down ? RIM_DOWN : RIM_UP, button - BTN_LEFT + 1, millis, pointer.x, pointer.y);
 }
@@ -211,11 +211,13 @@ static void press(uint32_t key, uint32_t millis, bool first) {
   if (sym == XKB_KEY_NoSymbol) return;
   bool control = (uint8_t)text[0] < 0x20 || text[0] == 0x7f;
   bool command = keyboard.mods & (RIM_CTRL | RIM_ALT | RIM_LOGO);
-  happened((RimEvent){.what = RIM_KEY, .key = sym, .mods = keyboard.mods, .millis = millis}, control || command ? "" : text);
+  RimEvent event = {.what = RIM_KEY, .key = sym, .mods = keyboard.mods | (first ? 0 : RIM_REPEAT), .millis = millis};
+  happened(event, text, control || command ? 0 : strlen(text));
 }
 
 static void on_key(void *data, struct wl_keyboard *it, uint32_t serial, uint32_t millis, uint32_t key, uint32_t down) {
-  (void)data, (void)it, (void)serial;
+  (void)data, (void)it;
+  window.touched = serial;
   if (down != WL_KEYBOARD_KEY_STATE_PRESSED) {
     if (key == keyboard.repeats) keyboard.next = INT64_MAX;
     return;
@@ -282,6 +284,9 @@ void input_open(void) {
 }
 
 void input_close(void) {
+  if (pointer.looks) wp_cursor_shape_device_v1_destroy(pointer.looks);
+  if (pointer.it) wl_pointer_release(pointer.it);
+  if (keyboard.it) wl_keyboard_release(keyboard.it);
   forget_keymap();
   xkb_compose_state_unref(keyboard.compose);
   xkb_context_unref(keyboard.context);

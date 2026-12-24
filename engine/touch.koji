@@ -59,7 +59,7 @@ export type Bars = { id: u32, since: f64 }
 
 export function happened(mut engine: Engine, what: Happened, typed: string, now: f64) {
   match (what.what) {
-    MOVE | DOWN | UP | WHEEL => {
+    MOVE | DOWN | UP => {
       engine.touch.x = what.x
       engine.touch.y = what.y
     },

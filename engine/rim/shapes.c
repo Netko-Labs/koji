@@ -50,6 +50,7 @@ static bool same(const Shape *a, const Shape *b) {
 }
 
 void rim_shapes(uint32_t first, const Shape *shapes, size_t count) {
+  if (gpu_opened()) return;
   frame_finish();
   if (!make_room(first + count)) {
     sorry("no memory for the shapes");
@@ -74,7 +75,7 @@ void rim_shapes(uint32_t first, const Shape *shapes, size_t count) {
 }
 
 void rim_glyph(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t *coverage) {
-  if (!gpu.atlas.at || x + w > ATLAS || y + h > ATLAS) return;
+  if (x + w > ATLAS || y + h > ATLAS || gpu_opened()) return;
   frame_finish();
   uint8_t *into = (uint8_t *)gpu.atlas.at + (size_t)y * ATLAS + x;
   for (uint32_t row = 0; row < h; row++) memcpy(into + (size_t)row * ATLAS, coverage + (size_t)row * w, w);

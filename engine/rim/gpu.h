@@ -21,6 +21,7 @@ extern struct Gpu {
   uint32_t family;
   VkQueue queue;
   bool says_damage;  // VK_KHR_incremental_present
+  bool says_least;   // VK_EXT_surface_maintenance1
   VkPipelineLayout layout;
   VkPipeline pipeline;
   VkDescriptorSetLayout set_layout;
@@ -59,6 +60,7 @@ VkBuffer shapes_buffer(size_t count);
 void shapes_close(void);
 
 // frame.c
+int32_t frame_open(uint32_t width, uint32_t height);
 void frame_close(void);
 // Waits for the GPU if it still reads the last frame. It has seldom anything left to do by now.
 void frame_finish(void);

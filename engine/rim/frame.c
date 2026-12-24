@@ -1,5 +1,4 @@
 // The images of the window, and a frame drawn into one.
-#include <stdlib.h>
 #include <string.h>
 #include "damage.h"
 #include "gpu.h"
@@ -45,27 +44,32 @@ void frame_close(void) {
   memset(&frame, 0, sizeof frame);
 }
 
-static VkPresentModeKHR present_mode(void) {
-  const char *asked = getenv("RIM_PRESENT");
-  return asked && !strcmp(asked, "mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+// How few images there can be, if they are shown one after the other.
+static uint32_t least_images(void) {
+  VkSurfacePresentModeEXT mode = {.sType = VK_STRUCTURE_TYPE_SURFACE_PRESENT_MODE_EXT, .presentMode = VK_PRESENT_MODE_FIFO_KHR};
+  VkPhysicalDeviceSurfaceInfo2KHR about = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR, .pNext = &mode, .surface = gpu.surface};
+  VkSurfaceCapabilities2KHR can = {.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR};
+  PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR ask =
+      gpu.says_least ? (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR)vkGetInstanceProcAddr(gpu.instance, "vkGetPhysicalDeviceSurfaceCapabilities2KHR") : NULL;
+  if (ask ? failed(ask(gpu.physical, &about, &can)) : failed(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical, gpu.surface, &can.surfaceCapabilities))) return 3;
+  return can.surfaceCapabilities.minImageCount;
 }
 
 static int32_t make_images(uint32_t width, uint32_t height) {
-  VkSurfaceCapabilitiesKHR can;
-  TRY(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu.physical, gpu.surface, &can));
   VkSwapchainKHR before = frame.chain;
   VkSwapchainCreateInfoKHR about = {
       .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
       .surface = gpu.surface,
-      .minImageCount = can.minImageCount,
+      .minImageCount = least_images(),
       .imageFormat = COLOR,
       .imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
       .imageExtent = {width, height},
       .imageArrayLayers = 1,
       .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-      .preTransform = can.currentTransform,
+      .preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
       .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
-      .presentMode = present_mode(),
+      .presentMode = VK_PRESENT_MODE_FIFO_KHR,
       .oldSwapchain = before,
   };
   if (before) TRY(vkQueueWaitIdle(gpu.queue));
@@ -96,10 +100,11 @@ static int32_t make_images(uint32_t width, uint32_t height) {
   return 0;
 }
 
+int32_t frame_open(uint32_t width, uint32_t height) { return make_images(width, height); }
+
 // Images that a window of this size fits in.
 static int32_t fit(uint32_t width, uint32_t height) {
   const uint32_t step = 256;
-  if (!frame.chain) return make_images(width, height);
   uint32_t wide = (width + step - 1) / step * step, high = (height + step - 1) / step * step;
   bool wasteful = (uint64_t)frame.width * frame.height > 2ull * wide * high;
   if (width <= frame.width && height <= frame.height && !wasteful) return 0;
@@ -194,6 +199,7 @@ static VkResult present(uint32_t image, Area damage) {
 }
 
 int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
+  if (gpu_opened()) return -1;
   Room room = window.told;
   uint32_t width = device_pixels(room.width, room.scale), height = device_pixels(room.height, room.scale);
   if (!width || !height) return 0;
@@ -206,7 +212,7 @@ int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
   if (!buffer) return sorry("no memory for the shapes");
 
   const Area whole = {0, 0, (int32_t)width, (int32_t)height};
-  bool other = !frame.chain || room.width != frame.room.width || room.height != frame.room.height || room.scale != frame.room.scale;
+  bool other = room.width != frame.room.width || room.height != frame.room.height || room.scale != frame.room.scale;
   if (fit(width, height)) return -1;
   Area damage = other || background != frame.background ? whole : area_common(damage_find(draws, count), whole);
   if (area_empty(damage) && !window.behind) {
