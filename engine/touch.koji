@@ -14,6 +14,8 @@ export class Touch {
   y: f32 = 0
   // Whether the pointer is over the window, and whether the window has the keyboard.
   here: bool = false
+  // All that hears the pointer where it is, from the front, up to one that lets nothing through.
+  under: u32[]
   active: bool = false
   // Whether the keyboard moved the focus last, and not the pointer.
   keyed: bool = false
@@ -30,6 +32,12 @@ export class Touch {
   hovering: u32[]
   // What the driver was told of who has the keyboard: whether that is a field.
   typing: bool = false
+  // Who was told that it has the keyboard, and whether the keyboard brought it there.
+  heard: u32 = 0
+  heardKeyed: bool = false
+  // In each group, who had the keyboard last. The field that had it before a trap came.
+  last: Map<u32, u32>
+  covered: u32 = 0
   // When the caret was last moved.
   since: f64 = 0
   // Views that scrolled since the last frame, and those whose bars show, and since when.

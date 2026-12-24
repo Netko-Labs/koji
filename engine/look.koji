@@ -91,7 +91,13 @@ export type Look = {
   onChange: bool = false,
   onSubmit: bool = false,
   onKey: bool = false,
+  onFocusChange: bool = false,
   focusable: bool = false,
+  focusGroup: bool = false,
+  selectsOnFocus: bool = false,
+  focusTrap: bool = false,
+  // Selected or checked, for a screen reader and for Tab, which enters a group there.
+  chosen: bool = false,
   occlude: bool = false,
   // ---- an `<input>` ----
   multiline: bool = false,

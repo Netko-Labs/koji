@@ -19,11 +19,10 @@ const STILL: f32 = 5
 // What a driver takes a line of a wheel to be.
 const LINE: f32 = 26
 
-// The innermost of `slot` and what is around it whose look says so.
-export function around(engine: Engine, slot: u32, says: (look: Look) => bool): u32 {
-  let at = slot
-  while (at != NONE && !says(engine.lookOf(at))) at = engine.tree.parent[at]
-  return at
+// The first one under the pointer whose look says so, from the front.
+export function first(engine: Engine, says: (look: Look) => bool): u32 {
+  for (const slot of engine.touch.under) if (says(engine.lookOf(slot))) return slot
+  return NONE
 }
 
 function changesOver(look: Look): bool {
@@ -38,15 +37,17 @@ function changesPressed(look: Look): bool {
 export function point(mut engine: Engine) {
   const { x, y, here } = engine.touch
   const root = engine.tree.root
-  const found = here && root != NONE ? under(engine.tree, engine.reader.looks, root, x, y) : NONE
+  engine.touch.under.clear()
+  if (here && root != NONE) under(engine.tree, engine.reader.looks, root, x, y, mut engine.touch.under)
+  const found = engine.touch.under.at(0) ?? NONE
   const was = engine.tree.hovered
   if (found != was) {
     engine.tree.hovered = found
     shade(mut engine, was, found, changesOver)
     shade(mut engine, found, was, changesOver)
   }
-  tellHover(mut engine, found)
-  const pressable = around(engine, found, look => look.onPress)
+  tellHover(mut engine)
+  const pressable = first(engine, look => look.onPress)
   engine.touch.cursor = found == NONE ? 0 : engine.tree.kind[found] == 'input' ? 2 : pressable != NONE ? 1 : 0
 }
 
@@ -59,21 +60,17 @@ function shade(mut engine: Engine, from: u32, to: u32, says: (look: Look) => boo
   }
 }
 
-function tellHover(mut engine: Engine, found: u32) {
-  for (const id of engine.touch.hovering.clone()) {
+function tellHover(mut engine: Engine) {
+  let now: u32[] = []
+  for (const slot of engine.touch.under) if (engine.lookOf(slot).onHover) now.push(engine.tree.id[slot])
+  if (now == engine.touch.hovering) return
+  const was = replace(mut engine.touch.hovering, now.clone())
+  for (const id of was) {
     const slot = engine.tree.at(id)
-    if (slot != NONE && engine.tree.holds(slot, found) && engine.lookOf(slot).onHover) continue
-    engine.touch.hovering = [other for other of engine.touch.hovering if other != id]
-    if (slot != NONE) engine.touch.told.push(about(engine, { what: 'hover' }, slot))
+    if (!(id in now) && slot != NONE) engine.touch.told.push(about(engine, { what: 'hover' }, slot))
   }
-  let at = around(engine, found, look => look.onHover)
-  while (at != NONE) {
-    const id = engine.tree.id[at]
-    if (!(id in engine.touch.hovering)) {
-      engine.touch.hovering.push(id)
-      engine.touch.told.push(about(engine, { what: 'hover', on: true }, at))
-    }
-    at = around(engine, engine.tree.parent[at], look => look.onHover)
+  for (const id of now) {
+    if (!(id in was)) engine.touch.told.push(about(engine, { what: 'hover', on: true }, engine.tree.at(id)))
   }
 }
 
@@ -115,7 +112,7 @@ export function press(mut engine: Engine, button: u32, mods: u32, millis: u32, n
   const { x, y, pressX, pressY, pressedAt } = engine.touch
   const hit = engine.tree.hovered
   if (button == RIGHT_BUTTON) {
-    const menu = around(engine, hit, look => look.onContextMenu)
+    const menu = first(engine, look => look.onContextMenu)
     if (menu != NONE) engine.touch.told.push(about(engine, { what: 'contextmenu', x, y, mods }, menu))
   }
   if (button != LEFT_BUTTON) return
@@ -128,7 +125,7 @@ export function press(mut engine: Engine, button: u32, mods: u32, millis: u32, n
   shade(mut engine, hit, NONE, changesPressed)
 
   const isField = hit != NONE && engine.tree.kind[hit] == 'input'
-  const target = isField ? hit : around(engine, hit, look => look.onKeyDown)
+  const target = isField ? hit : first(engine, look => look.onKeyDown)
   focus(mut engine, target, false, now)
   if (isField) {
     engine.touch.selecting = engine.tree.id[hit]
@@ -137,9 +134,9 @@ export function press(mut engine: Engine, button: u32, mods: u32, millis: u32, n
     engine.tree.mark(hit, PAINT)
     engine.touch.since = now
   }
-  const claim = around(engine, hit, look => look.onPress)
+  const claim = first(engine, look => look.onPress)
   engine.touch.claim = claim == NONE ? 0 : engine.tree.id[claim]
-  const dragged = around(engine, hit, look => look.onPointer)
+  const dragged = first(engine, look => look.onPointer)
   engine.touch.dragged = dragged == NONE ? 0 : engine.tree.id[dragged]
   if (dragged != NONE) tellPointer(mut engine, engine.touch.dragged, 'down', mods)
 }
@@ -160,7 +157,7 @@ export function release(mut engine: Engine, button: u32, mods: u32, now: f64) {
   engine.touch.dragged = 0
   const claim = engine.touch.claim == 0 ? NONE : engine.tree.at(engine.touch.claim)
   engine.touch.claim = 0
-  if (claim != NONE && engine.tree.holds(claim, engine.tree.hovered)) {
+  if (claim != NONE && claim in engine.touch.under) {
     engine.touch.told.push(about(engine, { what: 'press', mods }, claim))
   }
 }
@@ -188,11 +185,11 @@ export function wheel(mut engine: Engine, x: f32, y: f32, now: f64) {
   engine.touch.here = true
   point(mut engine)
   const hit = engine.tree.hovered
-  const hears = around(engine, hit, look => look.onWheel)
+  const hears = first(engine, look => look.onWheel)
   if (hears != NONE) engine.touch.told.push({ what: 'wheel', node: engine.tree.id[hears], x: -x / LINE, y: -y / LINE })
   let [left, down] = [x, y]
-  let at = hit
-  while (at != NONE && (left != 0 || down != 0)) {
+  for (const at of engine.touch.under.clone()) {
+    if (left == 0 && down == 0) break
     const { scroll, scrollX } = engine.lookOf(at)
     const wasX = engine.tree.scrollX[at]
     const wasY = engine.tree.scrollY[at]
@@ -200,7 +197,6 @@ export function wheel(mut engine: Engine, x: f32, y: f32, now: f64) {
       if (engine.tree.scrollX[at] != wasX) left = 0
       if (engine.tree.scrollY[at] != wasY) down = 0
     }
-    at = engine.tree.parent[at]
   }
 }
 

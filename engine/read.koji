@@ -25,6 +25,8 @@ export class Reader {
   heads: Heads
   undo: Undo[]
   words: string
+  // Whether something came that hears the window's keys or holds the keyboard.
+  appeared: bool = false
   // While a whole tree comes: where the elements of the one before it are.
   before: Places
 
@@ -183,6 +185,7 @@ export class Reader {
   private restyle(slot: u32, look: u32, mut tree: Tree) {
     const [old, now] = [this.looks[tree.look[slot]], this.looks[look]]
     if (tree.look[slot] == look) return
+    if (catches(now) && !catches(old)) this.appeared = true
     tree.look[slot] = look
     const fades = old.opacity != now.opacity && tree.first[slot] != NONE
     tree.mark(slot, (sameRoom(old, now) ? PAINT : SIZED | PAINT) | (fades ? ORDER : 0))
@@ -214,6 +217,10 @@ export class Reader {
         if (id != 0 && tree.at(id) != NONE) return null
         const { kind, leaf } = this.heads.all[head]
         const slot = tree.add(kind, id, head, around, before)
+        if (catches(this.looks[head])) {
+          const old = this.before.get(id)
+          if (old == NONE || !catches(this.looks[tree.look[old]])) this.appeared = true
+        }
         at = found.at
         if (kind == 'text') {
           const words = this.say(line, at, head, mut type)
@@ -265,6 +272,10 @@ export class Reader {
     tree.scrollX[slot] = tree.scrollX[old]
     tree.scrollY[slot] = tree.scrollY[old]
   }
+}
+
+function catches(look: Look): bool {
+  return look.onWindowKey || look.focusTrap
 }
 
 function idOf(tree: Tree, slot: u32): u32 {

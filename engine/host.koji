@@ -16,7 +16,7 @@ extern function signal(number: i32, how: usize): usize
 const SIGPIPE: i32 = 13
 const IGNORED: usize = 1
 // What this host can do, by the names that `@mirinjs/metal` looks for.
-const PROTOCOL = '{"type":"protocol","nodeId":"root","hostVersion":"0.1.0","patches":1,"rebase":true,"revisionRebase":true,"scroll":true,"readOnly":true,"fontWeights":true,"displayFont":true,"tabularFigures":true,"stateLooks":true,"focusCommands":true}\n'
+const PROTOCOL = '{"type":"protocol","nodeId":"root","hostVersion":"0.1.0","patches":1,"rebase":true,"revisionRebase":true,"scroll":true,"readOnly":true,"fontWeights":true,"displayFont":true,"tabularFigures":true,"stateLooks":true,"focusCommands":true,"focusEvents":true,"groupEnds":true,"fieldEdits":true}\n'
 // Milliseconds that a frame waits for what a driver makes of an event, and for the rest of a line that has begun.
 const ANSWER: f64 = 4
 const REST: f64 = 100

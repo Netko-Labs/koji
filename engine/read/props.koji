@@ -4,7 +4,7 @@ import { byte, CLOSES, COLON, COMMA, QUOTE, textEnd } from './bytes'
 import { color, shadows } from './colors'
 import { finish, Edges, Look } from '../look'
 import { Kind } from '../tree'
-import { skipped } from 'std/json'
+import { Json, skipped } from 'std/json'
 import { Align } from 'std/tags'
 
 // What an edge is told for all sides, for two, and for one.
@@ -206,7 +206,15 @@ function set(kind: Kind, name: string, value: string, mut look: Look) {
     'onChange' => look.onChange = on,
     'onSubmit' => look.onSubmit = on,
     'onKey' => look.onKey = on,
+    'onFocusChange' => look.onFocusChange = on,
     'focusable' => look.focusable = on,
+    'focusGroup' => look.focusGroup = on,
+    'selectsOnFocus' => look.selectsOnFocus = on,
+    'focusTrap' => look.focusTrap = on,
+    'access' => {
+      const said = Json.of(value)
+      look.chosen = said.flag('selected') ?? said.flag('checked') ?? false
+    },
     'occlude' => look.occlude = on,
     'multiline' => look.multiline = on,
     'readOnly' => look.readOnly = on,

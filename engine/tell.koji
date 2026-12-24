@@ -5,7 +5,7 @@ import { escape } from 'std/json'
 
 export type What =
   'press' | 'change' | 'submit' | 'key' | 'hover' | 'pointer' | 'contextmenu' | 'keydown' | 'windowkey' | 'wheel'
-  | 'scroll' | 'resize' | 'typing' | 'active' | 'scale' | 'frame' | 'resync'
+  | 'scroll' | 'resize' | 'typing' | 'focus' | 'active' | 'scale' | 'frame' | 'resync'
 
 export type Told = {
   what: What,
@@ -24,6 +24,8 @@ export type Told = {
   h: f32 = 0,
   mods: u32 = 0,
   on: bool = false,
+  // Whether the keyboard brought the focus there.
+  visible: bool = false,
   // Hashes of the text a change was made on, and of what it made.
   over: u32 | null = null,
   hash: u32 = 0,
@@ -72,6 +74,10 @@ export function tell(told: Told, mut out: string) {
       out += `,"width":${told.w},"height":${told.h}`
     },
     'resize' => bounds(told, mut out),
+    'focus' => {
+      out += `,"focused":${told.on},"visible":${told.visible}`
+      bounds(told, mut out)
+    },
     'typing' => out += `,"typing":${told.on}`,
     'active' => out += `,"active":${told.on}`,
     'scale' => out += `,"scale":${told.x}`,

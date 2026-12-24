@@ -5,6 +5,7 @@ import { ENTER, ESCAPE, HOME, LEFT, SPACE, TAB } from '../keys'
 import { CTRL, DOWN, FOCUS, Happened, KEY, LEAVE, LOGO, MOVE, PASTE, REPEAT, SHIFT, UP, WHEEL } from '../rim'
 import { NONE, PAINT } from '../tree'
 import { settle } from './settle'
+import { follow, reaches } from './stops'
 import { placed } from './under'
 import { textHash } from 'std/fields'
 
@@ -203,4 +204,46 @@ test 'two presses are a word' {
   to(mut engine, UP, 199, 10, millis: 1300)
   to(mut engine, MOVE, 0, 10, millis: 1300)
   assert engine.fields.all[0].caret == 7
+}
+
+test 'a group is one stop, and a trap holds the keyboard until it goes' {
+  let engine = new Engine()
+  engine.reader.looks = [
+    {}, { focusable: true, onPress: true, onFocusChange: true }, { focusGroup: true, selectsOnFocus: true },
+    { focusable: true, chosen: true }, { focusTrap: true }, {},
+  ]
+  const { looks } = engine.reader
+  const root = placed(mut engine.tree, 'view', 0, NONE, 0, 0, 100, 100)
+  const field = placed(mut engine.tree, 'input', 5, root, 0, 0, 10, 10)
+  const group = placed(mut engine.tree, 'view', 2, root, 0, 0, 10, 10)
+  const [one, two] = [placed(mut engine.tree, 'view', 1, group, 0, 0, 10, 10), placed(mut engine.tree, 'view', 3, group, 0, 0, 10, 10)]
+  engine.tree.says[field] = engine.fields.set(mut engine.tree, field, NONE, '', '', null, 0, looks[5], mut engine.type)
+  engine.take({ what: FOCUS, key: 1 }, '', 0)
+  types(mut engine, TAB)
+  assert engine.tree.focused == field
+  types(mut engine, TAB)
+  assert engine.tree.focused == two && engine.tree.ring
+  engine.touch.told.clear()
+  types(mut engine, HOME)
+  settle(mut engine, false)
+  assert engine.tree.focused == one && said(mut engine) == 'press 4, focus 4'
+  types(mut engine, LEFT)
+  assert engine.tree.focused == one && said(mut engine) == ''
+  types(mut engine, TAB)
+  assert engine.tree.focused == field
+  types(mut engine, TAB)
+  assert engine.tree.focused == one
+  types(mut engine, TAB)
+
+  const sheet = placed(mut engine.tree, 'view', 4, root, 0, 0, 10, 10)
+  const button = placed(mut engine.tree, 'view', 1, sheet, 0, 0, 10, 10)
+  engine.reader.appeared = true
+  follow(mut engine, 0)
+  assert engine.tree.focused == NONE && !reaches(engine, one)
+  types(mut engine, TAB)
+  types(mut engine, TAB)
+  assert engine.tree.focused == button
+  engine.tree.remove(sheet)
+  follow(mut engine, 0)
+  assert engine.tree.focused == field
 }

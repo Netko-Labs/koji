@@ -1,8 +1,10 @@
 // What a driver asks for besides a tree: to scroll, to move the keyboard.
 
 import { Engine } from '../engine'
-import { focus, reveal } from '../touch/focus'
+import { focus, key } from '../touch/focus'
+import { CTRL } from '../rim'
 import { scrollTo } from '../touch/point'
+import { reaches, reveal } from '../touch/stops'
 import { NONE } from '../tree'
 import { Json } from 'std/json'
 
@@ -20,8 +22,15 @@ export function obey(mut engine: Engine, line: string, now: f64) {
       scrollTo(mut engine, slot, x, y, now)
     },
     'scrollIntoView' => { if (slot != NONE) reveal(mut engine, slot, now) },
-    'focus' => { if (slot != NONE) focus(mut engine, slot, order.flag('focus.visible') ?? engine.touch.keyed, now) },
+    'focus' => { if (slot != NONE && reaches(engine, slot)) focus(mut engine, slot, order.flag('focus.visible') ?? engine.touch.keyed, now) },
     'blur' => { if (slot != NONE && engine.tree.focused == slot) focus(mut engine, NONE, false, now) },
+    // As the key does it in the field.
+    'edit' => {
+      if (slot == NONE || engine.tree.kind[slot] != 'input') return
+      focus(mut engine, slot, engine.touch.keyed, now)
+      const letter: u8 = match (order.text('edit.command') ?? '') { 'cut' => 120, 'copy' => 99, 'paste' => 118, _ => 97 }
+      key(mut engine, u32(letter), CTRL, '', now)
+    },
     _ => {
       if (name in engine.touch.unknown) return
       engine.touch.unknown.push(name.clone())

@@ -4,9 +4,10 @@
 import { Engine } from '../engine'
 import { place } from '../field/place'
 import { NONE, PAINT } from '../tree'
-import { focus, tellTyping } from './focus'
+import { tellFocus, tellTyping } from './focus'
 import { about, point } from './point'
 import { dimBars } from './bars'
+import { follow } from './stops'
 
 // Milliseconds: steady after it moved, then on and off, and steady again when nobody has typed in a while.
 const STEADY: f64 = 500
@@ -50,9 +51,7 @@ export function tick(mut engine: Engine, now: f64): f64 {
 // After a line of the driver's: fields that left, one that wants the keyboard, and typing done again.
 export function heard(mut engine: Engine, now: f64) {
   while (const field = engine.tree.left.pop()) engine.fields.drop(field)
-  const wants = engine.fields.wants
-  if (wants != NONE) focus(mut engine, wants, engine.touch.keyed, now)
-  engine.fields.wants = NONE
+  follow(mut engine, now)
   tellChanges(mut engine)
 }
 
@@ -67,6 +66,7 @@ export function tellChanges(mut engine: Engine) {
 export function settle(mut engine: Engine, moved: bool) {
   if (moved || engine.touch.scrolled.length > 0) point(mut engine)
   tellTyping(mut engine)
+  tellFocus(mut engine)
   for (const at of 0..engine.fields.all.length) {
     const slot = engine.fields.all[at].slot
     if (slot == NONE) continue
