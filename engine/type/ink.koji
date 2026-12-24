@@ -1,0 +1,100 @@
+// Glyphs in the atlas: each once, for a font, a size and a quarter of a pixel.
+
+import { ATLAS, Raster, rim_glyph, type_raster } from '../rim'
+
+// A glyph at a size, wherever it stands.
+type Ink = { font: u32, glyph: u32, size: f32, lift: f32 }
+
+// Where one of its four quarters is. `left` and `top` are from the pen's whole pixel to its corner.
+export type Tile = { left: i16 = 0, top: i16 = 0, w: u16 = 0, h: u16 = 0, u: u16 = 0, v: u16 = 0 }
+
+type Shelf = { y: u32, h: u32, x: u32 }
+
+// The ink of what shows nothing.
+export const BLANK: u32 = 0
+
+const NOT_YET: u16 = u16.MAX
+// How many ems wide and high a glyph may be, with this many pixels around it.
+const EMS: f32 = 2
+const EDGE: usize = 8
+
+export class Inks {
+  tiles: Tile[]
+  all: Ink[]
+  places: Map<Ink, u32>
+  shelves: Shelf[]
+  // Where the next shelf goes.
+  bottom: u32 = 0
+  era: u32 = 0
+  coverage: u8[]
+
+  // The ink of a glyph `lift` logical pixels above the line.
+  of(font: u32, glyph: u32, size: f32, lift: f32 = 0): u32 {
+    if (this.all.length == 0) {
+      this.all.push({ font: 0, glyph: 0, size: 0, lift: 0 })
+      for (const _ of 0..4) this.tiles.push({})
+    }
+    const ink: Ink = { font, glyph, size, lift }
+    const had = this.places.get(ink)
+    if (had != null) return had
+    const at = u32(this.all.length)
+    this.all.push(ink)
+    for (const _ of 0..4) this.tiles.push({ w: NOT_YET })
+    this.places.set(ink, at)
+    return at
+  }
+
+  missing(at: usize): bool {
+    return this.tiles[at].w == NOT_YET
+  }
+
+  // All of them are drawn anew when they are next asked for.
+  empty() {
+    this.era += 1
+    this.shelves.clear()
+    this.bottom = 0
+    for (mut tile of this.tiles[4:]) tile = { w: NOT_YET }
+  }
+
+  // Puts a tile in the atlas that is not in it.
+  fill(at: usize, scale: f32) {
+    const { font, glyph, size, lift } = this.all[at / 4]
+    const side = min(usize(size * scale * EMS) + EDGE, usize(ATLAS))
+    if (this.coverage.length < side * side) this.coverage.resize(side * side, 0)
+    let about: Raster = {}
+    const room = this.coverage.length
+    const bytes = type_raster(font, glyph, size * scale, u32(at % 4), mut about, mut this.coverage, room)
+    if (bytes == 0) {
+      this.tiles[at] = {}
+      return
+    }
+    const { left, top, w, h } = about
+    const [u, v] = this.room(w, h)
+    rim_glyph(u, v, w, h, this.coverage)
+    this.tiles[at] = {
+      left: i16(left),
+      top: i16(-top) - i16(round(lift * scale)),
+      w: u16(w),
+      h: u16(h),
+      u: u16(u),
+      v: u16(v),
+    }
+  }
+
+  // On the first shelf that is high enough and not much too high.
+  private room(w: u32, h: u32): [u32, u32] {
+    const high = (h + 3) / 4 * 4
+    for (mut shelf of this.shelves) {
+      if (high <= shelf.h <= high + 4 && shelf.x + w <= ATLAS) {
+        const x = shelf.x
+        shelf.x += w
+        return [x, shelf.y]
+      }
+    }
+    if (this.bottom + high > ATLAS) this.empty()
+    const y = this.bottom
+    this.bottom += high
+    this.shelves.push({ y, h: high, x: w })
+    return [0, y]
+  }
+}

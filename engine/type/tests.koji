@@ -1,0 +1,66 @@
+// `Type` as the other parts of the engine use it.
+
+import { Shape } from '../rim'
+import { Type } from '../type'
+
+test 'the same words in the same style are one run' {
+  let type = new Type()
+  const a = type.run('Record entry 7', {})
+  const b = type.run('Record entry 8', {})
+  assert a != b && type.run('Record entry 7', {}) == a && type.run('Record entry 8', {}) == b
+  assert type.run('Record entry 7', { size: 11 }) != a && type.text(a) == 'Record entry 7'
+}
+
+test 'room is whole pixels, and lines are as high as they say' {
+  let type = new Type()
+  const run = type.run('A few words that need some room', { size: 10, lineHeight: 15 })
+  const { width, height } = type.room(run, f32.MAX)
+  assert width == ceil(width) && width > 100 && height == 15
+  assert type.room(run, 60).height >= 45
+  const fed = type.run('one\ntwo\n', { size: 10, lineHeight: 15 })
+  assert type.room(fed, f32.MAX).height == 45
+  const none = type.run('', { size: 10, lineHeight: 15 })
+  assert type.room(none, f32.MAX) == { width: 0, height: 15 }
+  assert type.least(run) < 60
+}
+
+test 'what is too long ends in …' {
+  let type = new Type()
+  const run = type.run('Quarterly planning notes', { truncate: true, lineHeight: 20 })
+  const { width, height } = type.room(run, 100)
+  assert 60 < width <= 101 && height == 20
+  assert type.room(run, 2).width == 0
+}
+
+test 'glyphs are drawn where they belong' {
+  let type = new Type()
+  const run = type.run('no no', { size: 20, lineHeight: 30 })
+  let left: Shape[] = []
+  let right: Shape[] = []
+  type.draw(run, 10, 0, 200, 'left', 0xff000000, mut left)
+  type.draw(run, 10, 0, 200, 'right', 0xff000000, mut right)
+  assert left.length == 4 && right.length == 4
+  assert 10 <= left[0].x < 13 && 5 < left[0].y < 20 && left[0].h > 8
+  assert right[3].x + right[3].w <= 211 && right[3].x > 190
+  let again: Shape[] = []
+  type.draw(run, 14, 30, 200, 'left', 0xff000000, mut again)
+  assert again[1].x == left[1].x + 4 && again[1].y == left[1].y + 30 && again[1].u == left[1].u
+}
+
+test 'a sweep takes what nobody kept, and moves the rest' {
+  let type = new Type()
+  let kept: u32[] = []
+  for (const i of 0..5000) {
+    const run = type.run(`entry ${i}`, {})
+    if (i % 5 == 0) kept.push(run)
+  }
+  assert type.crowded()
+  for (const run of kept) type.keep(run)
+  type.sweep()
+  assert !type.crowded()
+  for (const [i, run] of kept.entries()) {
+    assert type.text(run) == `entry ${i * 5}` && type.run(`entry ${i * 5}`, {}) == run
+  }
+  const again = type.run('entry 1', {})
+  assert type.text(again) == 'entry 1'
+}

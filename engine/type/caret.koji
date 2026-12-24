@@ -1,0 +1,102 @@
+// Where the caret is between letters, and which letters a pointer is between.
+
+import { classOf, letterAt } from './breaks'
+import { BYTE } from './words'
+
+// Glyphs of the same bytes. What a font draws as one is cut into as many parts as it has letters.
+type Group = { from: usize, to: usize, start: f32, end: f32, next: usize }
+
+function groupAt(text: string, pens: f32[], bytes: u32[], last: f32, at: usize): Group {
+  const byte = bytes[at] & BYTE
+  let next = at + 1
+  while (next < bytes.length && bytes[next] & BYTE <= byte) next += 1
+  const ended = next == bytes.length
+  return {
+    from: usize(byte),
+    to: ended ? text.length : usize(bytes[next] & BYTE),
+    start: pens[at],
+    end: ended ? last : pens[next],
+    next,
+  }
+}
+
+// How many letters there are, as a person counts them.
+function lettersIn(text: string, from: usize, to: usize): usize {
+  const bytes = text.bytes()
+  let at = from
+  let count: usize = 0
+  let held = false
+  while (at < to) {
+    const [letter, size] = letterAt(bytes, at)
+    const kind = classOf(letter)
+    if (!held && kind != 'mark' && kind != 'joiner' && kind != 'tone') count += 1
+    held = kind == 'joiner'
+    at += size
+  }
+  return count
+}
+
+export function caretOf(text: string, pens: f32[], bytes: u32[], last: f32, byte: usize): f32 {
+  let at: usize = 0
+  while (at < bytes.length) {
+    const { from, to, start, end, next } = groupAt(text, pens, bytes, last, at)
+    if (byte <= from) return start
+    if (byte < to) {
+      const all = max(lettersIn(text, from, to), 1)
+      return start + (end - start) * f32(min(lettersIn(text, from, byte), all)) / f32(all)
+    }
+    at = next
+  }
+  return last
+}
+
+export function nearestOf(text: string, pens: f32[], bytes: u32[], last: f32, x: f32): usize {
+  let best: usize = text.length
+  let away = abs(last - x)
+  let at: usize = 0
+  while (at < bytes.length) {
+    const { from, to, start, end, next } = groupAt(text, pens, bytes, last, at)
+    const all = max(lettersIn(text, from, to), 1)
+    let part: usize = 0
+    let byte = from
+    while (byte < to) {
+      const here = abs(start + (end - start) * f32(part) / f32(all) - x)
+      if (here < away) {
+        away = here
+        best = byte
+      }
+      part += 1
+      byte += letterSize(text, byte, to)
+    }
+    at = next
+  }
+  return best
+}
+
+function letterSize(text: string, from: usize, to: usize): usize {
+  let at = from
+  while (at < to) {
+    at += letterAt(text.bytes(), at)[1]
+    if (at < to && lettersIn(text, from, at) < lettersIn(text, from, at + letterAt(text.bytes(), at)[1])) break
+  }
+  return at - from
+}
+
+test 'a caret stands between letters, and inside of what is drawn as one' {
+  const text = 'fix'
+  const pens: f32[] = [0, 20]
+  assert caretOf(text, pens, [0, 2], 30, 0) == 0 && caretOf(text, pens, [0, 2], 30, 1) == 10
+  assert caretOf(text, pens, [0, 2], 30, 2) == 20 && caretOf(text, pens, [0, 2], 30, 3) == 30
+  assert [nearestOf(text, pens, [0, 2], 30, x) for x of [-5, 4, 6, 16, 26, 99]] == [0, 0, 1, 2, 3, 3]
+}
+
+test 'an accent and a joined emoji are one letter' {
+  const text = 'e\u{301}👩\u{200d}💻'
+  assert lettersIn(text, 0, text.length) == 2
+  const pens: f32[] = [0, 10]
+  assert nearestOf(text, pens, [0, 3], 30, 6) == 3 && nearestOf(text, pens, [0, 3], 30, 21) == text.length
+}
+
+test 'nothing has one place' {
+  assert caretOf('', [], [], 0, 0) == 0 && nearestOf('', [], [], 0, 9) == 0
+}
