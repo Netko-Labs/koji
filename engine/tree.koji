@@ -42,10 +42,13 @@ export class Tree {
   places: Map<u32, u32>
   // Places to use again, the next one last.
   spare: u32[]
-  // What the pointer and the keyboard are on.
+  // The innermost element under the pointer, the one that was when the button went down, and the one with the
+  // keyboard. What is around the first two is hovered and pressed as well: ask `holds`.
   hovered: u32 = NONE
   pressed: u32 = NONE
   focused: u32 = NONE
+  // Whether `focused` shows that it is: only after the keyboard went there, and in a window that has it.
+  ring: bool = false
   // Whether the next frame would differ at all.
   news: bool = false
 
@@ -56,6 +59,13 @@ export class Tree {
 
   count(): usize {
     return this.kind.length - this.spare.length
+  }
+
+  // Whether `inner` is this element or inside it: `tree.holds(slot, tree.hovered)`.
+  holds(slot: u32, inner: u32): bool {
+    let at = inner
+    while (at != NONE && at != slot) at = this.parent[at]
+    return at != NONE
   }
 
   // A new element, inside `parent` and in front of `next`: NONE for the end. The first one of all is the root.

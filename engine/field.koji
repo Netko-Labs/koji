@@ -5,6 +5,8 @@ import { Look } from './look'
 import { Tree } from './tree'
 import { Type } from './type'
 
+export type Mark = { x: f32, y: f32, w: f32, h: f32 }
+
 export type Field = {
   slot: u32,
   text: string = '',
@@ -14,17 +16,25 @@ export type Field = {
   // The bytes the caret is before and the selection began at. The same where nothing is selected.
   caret: usize = 0,
   anchor: usize = 0,
-  // Whether the caret shows, which blinks.
+  // ---- for whoever paints it: logical pixels from the corner of the element, set by `place` ----
+  // What is seen of the text is cut to this.
+  box: Mark = { x: 0, y: 0, w: 0, h: 0 },
+  // Where `run` and `placeholder` begin. The first is already moved so that the caret is seen.
+  x: f32 = 0,
+  y: f32 = 0,
+  hintX: f32 = 0,
+  // The caret, and whether it shows, which blinks. Then what is selected, a box a line, under the text.
+  bar: Mark = { x: 0, y: 0, w: 0, h: 0 },
   lit: bool = false,
-  // How far the text is moved to the left so that the caret is seen.
-  shift: f32 = 0,
+  marks: Mark[],
 }
 
 export class Fields {
   all: Field[]
 
-  // A field comes, or the driver says its value again. Gives its place in `all`, for `tree.says`.
-  set(slot: u32, was: u32, value: string, placeholder: string, over: u32 | null, revision: u32, look: Look, mut type: Type): u32 {
+  // A field comes, or the driver says its value again. Gives its place in `all`, for `tree.says`. `was` is
+  // the place it had, or NONE. If it looks different now, it is marked in `tree`.
+  set(mut tree: Tree, slot: u32, was: u32, value: string, placeholder: string, over: u32 | null, revision: u32, look: Look, mut type: Type): u32 {
     panic('not written yet')
   }
 

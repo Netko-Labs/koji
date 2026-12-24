@@ -21,6 +21,7 @@ export const WHEEL: u32 = 6
 export const KEY: u32 = 7
 export const FOCUS: u32 = 8
 export const CLOSE: u32 = 9
+export const PASTE: u32 = 10
 
 export const SHIFT: u32 = 1
 export const CTRL: u32 = 2
@@ -77,6 +78,8 @@ export extern function rim_close()
 export extern function rim_wait(files: i32[], mut ready: u8[], count: usize, millis: i32): i32
 export extern function rim_event(mut event: Happened): i32
 export extern function rim_text(mut into: u8[], room: usize): usize
+export extern function rim_copy(text: u8[], length: usize)
+export extern function rim_paste()
 export extern function rim_cursor(shape: u32)
 
 export extern function rim_ready(): i32

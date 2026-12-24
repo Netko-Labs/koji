@@ -18,6 +18,7 @@ enum {
   RIM_KEY,      // key: the keysym. rim_text has what it types. Held keys say it again
   RIM_FOCUS,    // key: 1 the window has the keyboard, 0 it has not
   RIM_CLOSE,    // somebody wants it closed
+  RIM_PASTE,    // what rim_paste asked for is there: rim_text has it, all of it
 };
 
 enum { RIM_SHIFT = 1, RIM_CTRL = 2, RIM_ALT = 4, RIM_LOGO = 8 };
@@ -35,8 +36,11 @@ void rim_close(void);
 int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t millis);
 // The next thing that happened, if anything did: 1, or 0 for nothing.
 int32_t rim_event(RimEvent *event);
-// What the last RIM_KEY typed, as UTF-8. How many bytes.
+// What the last RIM_KEY typed, as UTF-8. How many bytes there are, which can be more than `room`.
 size_t rim_text(uint8_t *into, size_t room);
+// The clipboard. Pasting does not wait: a RIM_PASTE follows, or nothing if there is no text to have.
+void rim_copy(const uint8_t *text, size_t length);
+void rim_paste(void);
 // 0 arrow, 1 hand, 2 text.
 void rim_cursor(uint32_t shape);
 
