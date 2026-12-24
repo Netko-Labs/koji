@@ -42,6 +42,26 @@ export function corner(tree: Tree, slot: u32): Corner {
   return { x, y }
 }
 
+export type Seat = { x: f32, y: f32, w: f32, h: f32 }
+
+// Where it is seen, on whole device pixels as mirin has them: a corner is rounded from the rounded one around it,
+// and a size is from edge to edge.
+export function seat(tree: Tree, slot: u32, scale: f32): Seat {
+  const { x, y } = corner(tree, slot)
+  let [left, top, at] = [f32(0), f32(0), slot]
+  while (at != NONE) {
+    left += round(tree.x[at] * scale)
+    top += round(tree.y[at] * scale)
+    at = tree.parent[at]
+    if (at == NONE) break
+    left -= round(tree.scrollX[at] * scale)
+    top -= round(tree.scrollY[at] * scale)
+  }
+  const w = round((x + tree.w[slot]) * scale) - round(x * scale)
+  const h = round((y + tree.h[slot]) * scale) - round(y * scale)
+  return { x: left / scale, y: top / scale, w: w / scale, h: h / scale }
+}
+
 // For tests: an element that is somewhere already.
 export function placed(mut tree: Tree, kind: Kind, look: u32, parent: u32, x: f32, y: f32, w: f32, h: f32): u32 {
   const slot = tree.add(kind, u32(tree.count()) + 1, look, parent)
@@ -86,6 +106,10 @@ test 'the innermost in front, through cuts and what sticks out' {
   tree.scrollY[list] = 30
   assert under(tree, looks, tree.root, 5, 35) == row && under(tree, looks, tree.root, 85, 37) == button && under(tree, looks, tree.root, 5, 65) == list
   assert corner(tree, button) == Corner({ x: 80, y: 35 })
+  tree.y[button] += 0.6
+  tree.h[button] += 0.3
+  assert seat(tree, button, 1) == Seat({ x: 80, y: 36, w: tree.w[button], h: round(tree.h[button]) })
+  assert seat(tree, button, 2).y == 35.5
   tree.look[cover] = 1
   assert under(tree, looks, tree.root, 5, 35) == cover
 }

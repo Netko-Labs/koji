@@ -9,7 +9,7 @@ import { Told } from '../tell'
 import { NONE, PAINT } from '../tree'
 import { barsAt, dragBar, pressBar, showBar } from './bars'
 import { focus } from './focus'
-import { corner, under } from './under'
+import { corner, seat, under } from './under'
 
 const LEFT_BUTTON: u32 = 1
 const RIGHT_BUTTON: u32 = 2
@@ -79,13 +79,13 @@ function tellHover(mut engine: Engine, found: u32) {
 
 // What is told, with the element that it is about and where that is.
 export function about(engine: Engine, told: Told, slot: u32): Told {
-  const { x, y } = corner(engine.tree, slot)
+  const { x, y, w, h } = seat(engine.tree, slot, engine.type.scale)
   let all = told.clone()
   all.node = engine.tree.id[slot]
   all.left = x
   all.top = y
-  all.w = engine.tree.w[slot]
-  all.h = engine.tree.h[slot]
+  all.w = w
+  all.h = h
   return all
 }
 

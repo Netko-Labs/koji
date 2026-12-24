@@ -58,7 +58,7 @@ export function heard(mut engine: Engine, now: f64) {
 
 export function tellChanges(mut engine: Engine) {
   for (const { slot, text, over, hash } of engine.fields.changes.clone()) {
-    engine.touch.told.push({ what: 'change', node: engine.tree.id[slot], text: text.clone(), over, hash })
+    engine.touch.told.push(about(engine, { what: 'change', text: text.clone(), over, hash }, slot))
   }
   engine.fields.changes.clear()
 }
