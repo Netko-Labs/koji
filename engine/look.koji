@@ -13,6 +13,8 @@ export type Look = {
   gapY: f32 = 0,
   padding: Edges = {},
   margin: Edges = {},
+  // Padding and border together. `finish` says so.
+  inset: Edges = {},
   // Margins that take the room left over.
   marginLeftAuto: bool = false,
   marginRightAuto: bool = false,
@@ -53,16 +55,17 @@ export type Look = {
   pressedBorderColor: u32 = 0,
   focusBorderColor: u32 = 0,
   focusRingColor: u32 = 0,
+  focusRingGapColor: u32 = 0,
   border: Edges = {},
   cornerRadius: f32 = 0,
   shadow: string = '',
   opacity: f32 = 1,
   // ---- words, in a `<text>` or an `<input>` ----
-  color: u32 = 0,
+  color: u32 = 0xff000000,
   hoverColor: u32 = 0,
   placeholderColor: u32 = 0,
   selectionColor: u32 = 0,
-  size: f32 = 14,
+  size: f32 = 16,
   weight: u32 = 400,
   lineHeight: f32 | null = null,
   mono: bool = false,
@@ -94,6 +97,30 @@ export type Look = {
   secure: bool = false,
   autofocus: bool = false,
   submitOnEnter: bool = false,
-  // Whether a `<view>` ends up in one of the props this engine has no answer to. Said once, on stderr.
+  // The props that this engine has no answer to. Said once, on stderr.
   unknown: string = '',
+}
+
+export function finish(mut look: Look) {
+  const { padding, border } = look
+  look.inset = {
+    top: padding.top + border.top,
+    right: padding.right + border.right,
+    bottom: padding.bottom + border.bottom,
+    left: padding.left + border.left,
+  }
+}
+
+// Whether two looks take the same room, so that one can take the place of the other where it is.
+export function sameRoom(a: Look, b: Look): bool {
+  return a.direction == b.direction && a.gapX == b.gapX && a.gapY == b.gapY && a.inset == b.inset
+    && a.margin == b.margin && a.marginLeftAuto == b.marginLeftAuto && a.marginRightAuto == b.marginRightAuto
+    && a.marginTopAuto == b.marginTopAuto && a.width == b.width && a.height == b.height && a.minWidth == b.minWidth
+    && a.minHeight == b.minHeight && a.maxWidth == b.maxWidth && a.maxHeight == b.maxHeight
+    && a.widthPercent == b.widthPercent && a.heightPercent == b.heightPercent && a.aspectRatio == b.aspectRatio
+    && a.absolute == b.absolute && a.top == b.top && a.left == b.left && a.right == b.right && a.bottom == b.bottom
+    && a.wrap == b.wrap && a.flex == b.flex && a.grow == b.grow && a.shrink == b.shrink && a.fill == b.fill
+    && a.align == b.align && a.alignSelf == b.alignSelf && a.justify == b.justify && a.scroll == b.scroll
+    && a.scrollX == b.scrollX && a.clip == b.clip && a.size == b.size && a.lineHeight == b.lineHeight
+    && a.multiline == b.multiline
 }

@@ -1,5 +1,7 @@
 // What the window shows: a column for each thing known of an element, and an element is a place in all of
-// them. Whoever changes something says so in `state`, and the next frame does no more than that asks for.
+// them. Whoever changes something says so with `mark`, and the next frame does no more than that asks for.
+
+import { Places } from './places'
 
 export type Kind = 'view' | 'text' | 'input'
 
@@ -13,10 +15,19 @@ export const INSIDE: u8 = 2
 export const PAINT: u8 = 4
 // What is in it came, went or changed places.
 export const ORDER: u8 = 8
+// Its corner is elsewhere, and so is all that is in it. `flex.koji` says so.
+export const MOVED: u8 = 16
+// Nobody has placed or painted it yet, nor what is in it: there is nothing more to say of it.
+export const NEW: u8 = 64
+// It is in `changed`.
+const TOLD: u8 = 128
+
+// A size that is not known.
+export const UNKNOWN: f32 = -1
 
 export class Tree {
   kind: Kind[]
-  // What the driver calls it.
+  // What the driver calls it. 0 if it does not.
   id: u32[]
   // Its props, in `Looks`.
   look: u32[]
@@ -32,33 +43,66 @@ export class Tree {
   y: f32[]
   w: f32[]
   h: f32[]
-  // Of a view that scrolls: how far, and how large what is in it is.
+  // Of a view that scrolls: how far, and how large what is in it is with its own edges, so that it scrolls to
+  // `insideH - h` and no further.
   scrollX: f32[]
   scrollY: f32[]
   insideW: f32[]
   insideH: f32[]
+  // How much of its scroll bars shows, 0 to 1, and whether the pointer is at them.
+  bars: f32[]
+  barHeld: bool[]
   state: u8[]
   root: u32 = NONE
-  places: Map<u32, u32>
-  // Places to use again, the next one last.
+  places: Places
+  // Places to use again, the next one last. Those from `top` on were never used.
   spare: u32[]
-  // What the pointer and the keyboard are on.
+  top: u32 = 0
+  // Who has something in `state` that the painter has to hear.
+  changed: u32[]
+  // The fields of inputs that left, for whoever keeps those.
+  left: u32[]
+  // ---- kept by flex.koji ----
+  // The widths it wants and can do with, and its height at the width `tallAt`.
+  most: f32[]
+  least: f32[]
+  tall: f32[]
+  tallAt: f32[]
+  // Along the line it is in: its size before anybody grows or shrinks, and after.
+  base: f32[]
+  aim: f32[]
+  // ---- kept by paint.koji ----
+  // Its layer, if it has one of its own. Where its shapes begin in the layer it is in, and for how many there is room.
+  layer: u32[]
+  shape: u32[]
+  room: u32[]
+  // The innermost element under the pointer, the one that was when the button went down, and the one with the
+  // keyboard. What is around the first two is hovered and pressed as well: ask `holds`.
   hovered: u32 = NONE
   pressed: u32 = NONE
   focused: u32 = NONE
+  // Whether `focused` shows that it is: only after the keyboard went there, and in a window that has it.
+  ring: bool = false
   // Whether the next frame would differ at all.
   news: bool = false
 
   // Where the driver's `id` is, or NONE.
   at(id: u32): u32 {
-    return this.places.get(id) ?? NONE
+    return this.places.get(id)
   }
 
   count(): usize {
-    return this.kind.length - this.spare.length
+    return usize(this.top) - this.spare.length
   }
 
-  // A new element, inside `parent` and in front of `next`: NONE for the end. The first one of all is the root.
+  // Whether `inner` is this element or inside it: `tree.holds(slot, tree.hovered)`.
+  holds(slot: u32, inner: u32): bool {
+    let at = inner
+    while (at != NONE && at != slot) at = this.parent[at]
+    return at != NONE
+  }
+
+  // A new element, inside `parent` and in front of `next`: NONE for the end. With no parent it is the root.
   add(kind: Kind, id: u32, look: u32, parent: u32, next: u32 = NONE): u32 {
     const slot = this.spare.pop() ?? this.grow()
     this.kind[slot] = kind
@@ -69,11 +113,18 @@ export class Tree {
     this.last[slot] = NONE
     this.scrollX[slot] = 0
     this.scrollY[slot] = 0
-    this.state[slot] = 0
-    this.places.set(id, slot)
-    if (parent == NONE) this.root = slot
+    this.bars[slot] = 0
+    this.state[slot] = NEW | SIZED | INSIDE
+    this.most[slot] = UNKNOWN
+    this.least[slot] = UNKNOWN
+    this.tallAt[slot] = UNKNOWN
+    this.layer[slot] = NONE
+    if (id != 0) this.places.set(id, slot)
+    if (parent == NONE) {
+      this.root = slot
+      this.news = true
+    }
     this.link(slot, parent, next)
-    this.mark(slot, SIZED | PAINT)
     return slot
   }
 
@@ -95,13 +146,31 @@ export class Tree {
   // Says that `what` of an element is new, and to all around it that something inside is.
   mark(slot: u32, what: u8) {
     this.news = true
-    this.state[slot] = this.state[slot] | what
+    const was = this.state[slot]
+    if (was & NEW != 0) return
+    if (was & TOLD == 0) this.changed.push(slot)
+    this.state[slot] = was | what | TOLD
     if (what & (SIZED | INSIDE) == 0) return
+    this.unmeasured(slot)
     let around = this.parent[slot]
     while (around != NONE && this.state[around] & INSIDE == 0) {
       this.state[around] = this.state[around] | INSIDE
+      this.unmeasured(around)
       around = this.parent[around]
     }
+  }
+
+  // All that `mark` was told has been done.
+  settle() {
+    for (const slot of this.changed) this.state[slot] = 0
+    this.changed.clear()
+    this.news = false
+  }
+
+  private unmeasured(slot: u32) {
+    this.most[slot] = UNKNOWN
+    this.least[slot] = UNKNOWN
+    this.tallAt[slot] = UNKNOWN
   }
 
   private link(slot: u32, parent: u32, next: u32) {
@@ -113,7 +182,7 @@ export class Tree {
     this.before[slot] = before
     if (before == NONE) this.first[parent] = slot else this.after[before] = slot
     if (next == NONE) this.last[parent] = slot else this.before[next] = slot
-    this.mark(parent, SIZED | ORDER)
+    if (this.state[parent] & NEW == 0) this.mark(parent, SIZED | ORDER)
   }
 
   private unlink(slot: u32) {
@@ -132,33 +201,53 @@ export class Tree {
       this.forget(inside)
       inside = next
     }
-    this.places.delete(this.id[slot])
+    // Unless another has taken the name since.
+    const id = this.id[slot]
+    if (id != 0 && this.places.get(id) == slot) this.places.delete(id)
     if (this.hovered == slot) this.hovered = NONE
     if (this.pressed == slot) this.pressed = NONE
     if (this.focused == slot) this.focused = NONE
+    if (this.kind[slot] == 'input' && this.says[slot] != NONE) this.left.push(this.says[slot])
+    this.says[slot] = NONE
+    this.state[slot] = 0
     this.spare.push(slot)
   }
 
+  // Room for half as many again, at the end of every column.
   private grow(): u32 {
-    this.kind.push('view')
-    this.id.push(0)
-    this.look.push(0)
-    this.says.push(NONE)
-    this.parent.push(NONE)
-    this.first.push(NONE)
-    this.last.push(NONE)
-    this.before.push(NONE)
-    this.after.push(NONE)
-    this.x.push(0)
-    this.y.push(0)
-    this.w.push(0)
-    this.h.push(0)
-    this.scrollX.push(0)
-    this.scrollY.push(0)
-    this.insideW.push(0)
-    this.insideH.push(0)
-    this.state.push(0)
-    return u32(this.kind.length) - 1
+    this.top += 1
+    if (usize(this.top) <= this.kind.length) return this.top - 1
+    const most = max(usize(this.top) * 3 / 2, 64)
+    this.kind.resize(most, 'view')
+    this.state.resize(most, 0)
+    this.barHeld.resize(most, false)
+    this.id.resize(most, NONE)
+    this.look.resize(most, NONE)
+    this.says.resize(most, NONE)
+    this.parent.resize(most, NONE)
+    this.first.resize(most, NONE)
+    this.last.resize(most, NONE)
+    this.before.resize(most, NONE)
+    this.after.resize(most, NONE)
+    this.layer.resize(most, NONE)
+    this.shape.resize(most, NONE)
+    this.room.resize(most, NONE)
+    this.x.resize(most, 0)
+    this.y.resize(most, 0)
+    this.w.resize(most, 0)
+    this.h.resize(most, 0)
+    this.scrollX.resize(most, 0)
+    this.scrollY.resize(most, 0)
+    this.insideW.resize(most, 0)
+    this.insideH.resize(most, 0)
+    this.bars.resize(most, 0)
+    this.most.resize(most, 0)
+    this.least.resize(most, 0)
+    this.tall.resize(most, 0)
+    this.tallAt.resize(most, 0)
+    this.base.resize(most, 0)
+    this.aim.resize(most, 0)
+    return this.top - 1
   }
 }
 
@@ -196,9 +285,9 @@ test 'a change is told to all around it, once' {
   const a = tree.add('view', 2, 0, root)
   const b = tree.add('text', 3, 0, a)
   for (mut state of tree.state) state = 0
-  tree.news = false
+  tree.settle()
   tree.mark(b, PAINT)
-  assert tree.news && tree.state == [0, 0, PAINT]
+  assert tree.news && tree.state[0:3] == [0, 0, PAINT | TOLD]
   tree.mark(b, SIZED)
-  assert tree.state == [INSIDE, INSIDE, PAINT | SIZED]
+  assert tree.state[0:3] == [INSIDE, INSIDE, PAINT | SIZED | TOLD] && tree.changed == [b]
 }

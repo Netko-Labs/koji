@@ -18,6 +18,7 @@ enum {
   RIM_KEY,      // key: the keysym. rim_text has what it types. Held keys say it again
   RIM_FOCUS,    // key: 1 the window has the keyboard, 0 it has not
   RIM_CLOSE,    // somebody wants it closed
+  RIM_PASTE,    // what rim_paste asked for is there: rim_text has it, all of it
 };
 
 enum { RIM_SHIFT = 1, RIM_CTRL = 2, RIM_ALT = 4, RIM_LOGO = 8 };
@@ -27,7 +28,8 @@ typedef struct {
   float x, y, scale;
 } RimEvent;
 
-// Opens the window and what draws in it. 0, or -1 after saying why on stderr.
+// Opens the window and what draws in it. `title` and `app` end with a 0. The first RIM_SIZE is there to read
+// when this is back. 0, or -1 after saying why on stderr.
 int32_t rim_open(const uint8_t *title, const uint8_t *app, uint32_t width, uint32_t height);
 void rim_close(void);
 // Sleeps until the compositor says something, one of `files` has something to read (`ready` says which), a
@@ -35,8 +37,11 @@ void rim_close(void);
 int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t millis);
 // The next thing that happened, if anything did: 1, or 0 for nothing.
 int32_t rim_event(RimEvent *event);
-// What the last RIM_KEY typed, as UTF-8. How many bytes.
+// What the last RIM_KEY typed, as UTF-8. How many bytes there are, which can be more than `room`.
 size_t rim_text(uint8_t *into, size_t room);
+// The clipboard. Pasting does not wait: a RIM_PASTE follows, or nothing if there is no text to have.
+void rim_copy(const uint8_t *text, size_t length);
+void rim_paste(void);
 // 0 arrow, 1 hand, 2 text.
 void rim_cursor(uint32_t shape);
 
@@ -50,8 +55,10 @@ typedef struct {
   uint32_t fill;     // 0xAABBGGRR, not premultiplied. Of a glyph, its colour
   uint32_t edge;     // the border's colour
   float radius;      // of the corners
-  float border;      // how wide, inside w and h. Of a shadow, its blur
-  uint16_t u, v;     // where a glyph is in the atlas
+  float border;      // how wide, inside w and h. Of a shadow, its blur, which spreads outside of w and h
+  // Where a glyph is in the atlas. A shadow can be cut out of what casts it: `edge` is how large that is, width |
+  // height << 16, and u, v (as int16_t) where it is from x, y. With an `edge` of 0 nothing is cut out.
+  uint16_t u, v;
   uint32_t kind;
 } Shape;
 
@@ -71,7 +78,8 @@ void rim_shapes(uint32_t first, const Shape *shapes, size_t count);
 // Puts coverage in the atlas, `w` bytes a row. It is ATLAS by ATLAS.
 #define ATLAS 2048
 void rim_glyph(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t *coverage);
-// Draws a frame, in order, over `background`.
+// Draws a frame, in order, over `background`. Paints only what is not as in the last one, and if that is nothing
+// there is no frame.
 int32_t rim_draw(const Draw *draws, size_t count, uint32_t background);
 
 // ---- type.c: FreeType, HarfBuzz and fontconfig ----
