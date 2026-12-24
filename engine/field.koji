@@ -1,6 +1,7 @@
 // Text being typed in. The driver sets a field's value and somebody types in it, and neither loses what the
 // other did: "Two writers" in mirin's docs/metal.md.
 
+import { Step } from './field/edit'
 import { Look } from './look'
 import { Tree } from './tree'
 import { Type } from './type'
@@ -27,6 +28,21 @@ export type Field = {
   bar: Mark = { x: 0, y: 0, w: 0, h: 0 },
   lit: bool = false,
   marks: Mark[] = [],
+  // ---- its element says ----
+  multiline: bool = false,
+  readOnly: bool = false,
+  secure: bool = false,
+  submitOnEnter: bool = false,
+  // ---- while it is edited ----
+  // What a drag has pressed, and by what it goes on: 1 a place, 2 a word, 3 a line.
+  held: [usize, usize] = [0, 0],
+  unit: u32 = 1,
+  // How far into a line up and down keep to.
+  goal: f32 | null = null,
+  // Whether the last thing done to it was typing.
+  typing: bool = false,
+  done: Step[] = [],
+  undone: Step[] = [],
 }
 
 export class Fields {

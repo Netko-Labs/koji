@@ -1,0 +1,78 @@
+// Keys by the numbers xkbcommon has for them, and by the names a driver knows them by.
+
+export const BACKSPACE: u32 = 0xff08
+export const TAB: u32 = 0xff09
+export const BACK_TAB: u32 = 0xfe20
+export const ENTER: u32 = 0xff0d
+export const ESCAPE: u32 = 0xff1b
+export const HOME: u32 = 0xff50
+export const LEFT: u32 = 0xff51
+export const UP: u32 = 0xff52
+export const RIGHT: u32 = 0xff53
+export const DOWN: u32 = 0xff54
+export const PAGE_UP: u32 = 0xff55
+export const PAGE_DOWN: u32 = 0xff56
+export const END: u32 = 0xff57
+export const INSERT: u32 = 0xff63
+export const DELETE: u32 = 0xffff
+export const SPACE: u32 = 0x20
+
+const FIRST_F: u32 = 0xffbe
+const LAST_F: u32 = 0xffe0
+
+// The key of the block of numbers is the one it does the same as, and Shift+Tab is Tab.
+export function plain(key: u32): u32 {
+  return match (key) {
+    0xff8d => ENTER,
+    0xff95 => HOME,
+    0xff96 => LEFT,
+    0xff97 => UP,
+    0xff98 => RIGHT,
+    0xff99 => DOWN,
+    0xff9a => PAGE_UP,
+    0xff9b => PAGE_DOWN,
+    0xff9c => END,
+    0xff9e => INSERT,
+    0xff9f => DELETE,
+    BACK_TAB => TAB,
+    _ => key,
+  }
+}
+
+// '' for one that is no more than held, like Shift.
+export function nameOf(key: u32, typed: string): string {
+  const name = match (key) {
+    BACKSPACE => 'backspace',
+    TAB => 'tab',
+    ENTER => 'enter',
+    ESCAPE => 'escape',
+    HOME => 'home',
+    LEFT => 'left',
+    UP => 'up',
+    RIGHT => 'right',
+    DOWN => 'down',
+    PAGE_UP => 'pageup',
+    PAGE_DOWN => 'pagedown',
+    END => 'end',
+    INSERT => 'insert',
+    DELETE => 'delete',
+    SPACE => 'space',
+    _ => '',
+  }
+  if (name != '') return name
+  if (FIRST_F <= key < LAST_F) return `f${key - FIRST_F + 1}`
+  if (32 < key < 127) return letter(key)
+  return key < 0xfe00 || key >= 0x1000000 ? typed.toLowerCase() : ''
+}
+
+function letter(key: u32): string {
+  const ascii = '!"#$%&\'()*+,-./0123456789:;<=>?@abcdefghijklmnopqrstuvwxyz[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+  const at = usize(key - 33)
+  return ascii[at:at + 1]
+}
+
+test 'names' {
+  assert nameOf(65, 'A') == 'a' && nameOf(122, 'z') == 'z' && nameOf(33, '!') == '!' && nameOf(126, '~') == '~'
+  assert nameOf(0xffc2, '') == 'f5' && nameOf(0xffe1, '') == '' && nameOf(plain(0xff8d), '\r') == 'enter'
+  assert nameOf(0xf1, 'ñ') == 'ñ'
+}

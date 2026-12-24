@@ -1,0 +1,253 @@
+// What a key, a click or a drag does to a field.
+
+import { Field } from '../field'
+import { ALT, CTRL, LOGO, SHIFT } from '../rim'
+import { BACKSPACE, DELETE, DOWN, END, ENTER, ESCAPE, HOME, LEFT, RIGHT, TAB, UP } from '../keys'
+import { Type } from '../type'
+import { after, before, lineAt, wordAfter, wordAt, wordBefore } from './words'
+
+const A: u32 = 97
+const C: u32 = 99
+const V: u32 = 118
+const X: u32 = 120
+const Y: u32 = 121
+const Z: u32 = 122
+const STEPS: usize = 100
+// Bytes of old texts kept to go back to.
+const KEPT: usize = 1 << 20
+
+// `keyed` is for the driver, by the name in `Field.keyed`.
+export type Did = 'nothing' | 'changed' | 'moved' | 'handled' | 'submit' | 'escape' | 'up' | 'down' | 'next' | 'previous' | 'copy' | 'cut' | 'paste'
+
+// A text to go back to.
+export type Step = { text: string, caret: usize, anchor: usize }
+
+export function key(mut field: Field, key: u32, mods: u32, typed: string, mut type: Type): Did {
+  const command = mods & (CTRL | LOGO) != 0
+  const byWord = mods & (CTRL | ALT) != 0
+  const extend = mods & SHIFT != 0
+  const [from, to] = selected(field)
+  const done: Did | null = match (key) {
+    BACKSPACE => {
+      if (field.readOnly) return 'handled'
+      if (from != to) return remove(mut field, from, to)
+      if (to == 0) return 'nothing'
+      return remove(mut field, byWord ? wordBefore(field.text, to) : before(field.text, to), to)
+    },
+    DELETE => {
+      if (field.readOnly) return 'handled'
+      if (from != to) return remove(mut field, from, to)
+      if (to == field.text.length) return 'nothing'
+      return remove(mut field, from, byWord ? wordAfter(field.text, from) : after(field.text, from))
+    },
+    LEFT => {
+      const start = extend ? field.caret : from
+      return go(mut field, byWord ? wordBefore(field.text, start) : !extend && from != to ? from : before(field.text, start), extend)
+    },
+    RIGHT => {
+      const start = extend ? field.caret : to
+      return go(mut field, byWord ? wordAfter(field.text, start) : !extend && from != to ? to : after(field.text, start), extend)
+    },
+    HOME => go(mut field, command ? 0 : row(field, mut type)[0], extend),
+    END => go(mut field, command ? field.text.length : row(field, mut type)[1], extend),
+    UP | DOWN => {
+      if (field.multiline) return vertical(mut field, key == UP, extend, mut type)
+      if (extend) return go(mut field, key == UP ? 0 : field.text.length, true)
+      return key == UP ? 'up' : 'down'
+    },
+    ENTER => {
+      if (!field.multiline || command || field.submitOnEnter) return 'submit'
+      return field.readOnly ? 'handled' : insert(mut field, '\n')
+    },
+    TAB => extend ? 'previous' : 'next',
+    ESCAPE => 'escape',
+    _ => null,
+  }
+  if (done != null) return done
+  if (command) return shortcut(mut field, key, extend)
+  if (typed == '' || typed.bytes()[0] < 32 || typed.bytes()[0] == 127) return 'nothing'
+  return field.readOnly ? 'handled' : insert(mut field, typed)
+}
+
+function shortcut(mut field: Field, key: u32, shift: bool): Did {
+  const [from, to] = selected(field)
+  const letter = 65 <= key <= 90 ? key + 32 : key
+  if (letter == A) {
+    select(mut field, 0, field.text.length)
+    return 'moved'
+  }
+  if (letter == C) return field.secure || from == to ? 'nothing' : 'copy'
+  if (field.readOnly) return letter == X || letter == V ? 'handled' : 'nothing'
+  if (letter == X) return field.secure || from == to ? 'nothing' : 'cut'
+  if (letter == V) return 'paste'
+  if (letter == Z && !shift) return again(mut field, false)
+  if (letter == Z || letter == Y) return again(mut field, true)
+  return 'nothing'
+}
+
+// What is selected, from its first byte to after its last.
+export function selected(field: Field): [usize, usize] {
+  return [min(field.caret, field.anchor), max(field.caret, field.anchor)]
+}
+
+export function select(mut field: Field, anchor: usize, caret: usize) {
+  field.anchor = anchor
+  field.caret = caret
+  field.typing = false
+  field.goal = null
+}
+
+function go(mut field: Field, to: usize, extend: bool): Did {
+  select(mut field, extend ? field.anchor : to, to)
+  return 'moved'
+}
+
+// In place of what is selected.
+export function insert(mut field: Field, text: string): Did {
+  const [from, to] = selected(field)
+  // A word is one step back, and so is what replaced something.
+  remember(mut field, field.typing && from == to && text != ' ' && text != '\n')
+  field.text = `${field.text[:from]}${text}${field.text[to:]}`
+  select(mut field, from + text.length, from + text.length)
+  field.typing = true
+  return 'changed'
+}
+
+export function remove(mut field: Field, from: usize, to: usize): Did {
+  remember(mut field, false)
+  field.text = `${field.text[:from]}${field.text[to:]}`
+  select(mut field, from, from)
+  return 'changed'
+}
+
+function remember(mut field: Field, same: bool) {
+  field.undone.clear()
+  if (same) return
+  field.done.push({ text: field.text.clone(), caret: field.caret, anchor: field.anchor })
+  if (field.done.length > STEPS || field.done.length * field.text.length > KEPT) field.done.remove(0)
+}
+
+function again(mut field: Field, forward: bool): Did {
+  const step = forward ? field.undone.pop() : field.done.pop()
+  if (step == null) return 'handled'
+  const now = Step({ text: field.text.clone(), caret: field.caret, anchor: field.anchor })
+  if (forward) field.done.push(now) else field.undone.push(now)
+  field.text = step.text.clone()
+  select(mut field, step.anchor, step.caret)
+  return 'changed'
+}
+
+// What a field takes of a text from elsewhere.
+export function pasted(text: string, multiline: bool): string {
+  let out = ''
+  const bytes = text.bytes()
+  let from: usize = 0
+  for (const [i, byte] of bytes.entries()) {
+    if (byte >= 32 && byte != 127) continue
+    out.append(text[from:i])
+    from = i + 1
+    if (byte == 9) out.append(multiline ? '\t' : ' ')
+    if (byte == 13 || byte == 10 && (i == 0 || bytes[i - 1] != 13)) out.append(multiline ? '\n' : ' ')
+  }
+  out.append(text[from:])
+  return out
+}
+
+// ---- lines, as they are drawn ----
+
+function row(field: Field, mut type: Type): [usize, usize] {
+  if (!field.multiline) return [0, field.text.length]
+  if (field.secure || field.box.w <= 0) return lineAt(field.text, field.caret)
+  const { y } = type.spot(field.run, field.caret, field.box.w)
+  const half = y + field.bar.h / 2
+  return [type.nearestIn(field.run, 0, half, field.box.w), type.nearestIn(field.run, field.box.w * 2, half, field.box.w)]
+}
+
+function vertical(mut field: Field, up: bool, extend: bool, mut type: Type): Did {
+  const [from, to] = selected(field)
+  const start = extend ? field.caret : up ? from : to
+  const { x, y } = type.spot(field.run, start, field.box.w)
+  const goal = field.goal ?? x
+  const height = field.bar.h
+  const last = type.spot(field.run, field.text.length, field.box.w).y
+  const there = up ? y - height / 2 : y + height * 1.5
+  const at = up && y < height / 2 ? 0 : !up && y + height / 2 > last ? field.text.length : type.nearestIn(field.run, goal, there, field.box.w)
+  go(mut field, at, extend)
+  field.goal = goal
+  return 'moved'
+}
+
+// ---- the pointer ----
+
+// The `clicks`th press in a row, at the byte `at`: a place, a word, a line. A drag goes on by the same.
+export function press(mut field: Field, at: usize, clicks: u32, extend: bool) {
+  if (extend) {
+    field.held = [field.anchor, field.anchor]
+    field.unit = 1
+    select(mut field, field.anchor, at)
+    return
+  }
+  field.unit = min(clicks, 3)
+  field.held = unit(field, at)
+  select(mut field, field.held[0], field.held[1])
+}
+
+export function drag(mut field: Field, at: usize) {
+  const [first, last] = field.held
+  const [from, to] = unit(field, at)
+  if (from < first) select(mut field, last, from) else select(mut field, first, max(to, last))
+}
+
+function unit(field: Field, at: usize): [usize, usize] {
+  if (field.unit == 1) return [at, at]
+  if (field.unit == 2) return wordAt(field.text, at)
+  return field.multiline ? lineAt(field.text, at) : [0, field.text.length]
+}
+
+function typedInto(text: string, keys: u32[], mods: u32): Field {
+  let field: Field = { slot: 0, run: 0, placeholder: 0, text: text.clone(), caret: text.length, anchor: text.length }
+  let type = new Type()
+  for (const each of keys) key(mut field, each, mods, each < 127 ? 'x' : '', mut type)
+  return field
+}
+
+test 'keys move, select and take away' {
+  assert typedInto('one two', [LEFT, 120], 0).text == 'one twxo'
+  assert typedInto('one two', [BACKSPACE, BACKSPACE], 0).text == 'one t'
+  assert typedInto('one two', [BACKSPACE], CTRL).text == 'one '
+  assert typedInto('é👍🏽', [BACKSPACE], 0).text == 'é'
+  assert typedInto('one two', [LEFT, LEFT], SHIFT).caret == 5
+  const word = typedInto('one two', [LEFT], SHIFT | CTRL)
+  assert word.caret == 4 && word.anchor == 7
+  assert typedInto('one two', [HOME, DELETE], 0).text == 'ne two'
+  assert typedInto('one two', [A, C], CTRL).anchor == 0
+}
+
+test 'back and forth in time' {
+  let type = new Type()
+  let field = typedInto('', [120, 120, 120], 0)
+  assert field.text == 'xxx'
+  key(mut field, Z, CTRL, '', mut type)
+  assert field.text == ''
+  key(mut field, Z, CTRL | SHIFT, '', mut type)
+  assert field.text == 'xxx' && field.caret == 3
+  key(mut field, BACKSPACE, 0, '', mut type)
+  key(mut field, Z, CTRL, '', mut type)
+  assert field.text == 'xxx'
+}
+
+test 'a drag goes on by what the press chose' {
+  let field = typedInto('one two three', [], 0)
+  press(mut field, 5, 2, false)
+  assert selected(field) == [4, 7]
+  drag(mut field, 9)
+  assert selected(field) == [4, 13] && field.caret == 13
+  drag(mut field, 1)
+  assert selected(field) == [0, 7] && field.caret == 0
+  press(mut field, 5, 3, false)
+  assert selected(field) == [0, 13]
+}
+
+test 'what is pasted has no lines in a field of one' {
+  assert pasted('a\r\nb\tc\n', false) == 'a b c ' && pasted('a\r\nb\tc\u{7}', true) == 'a\nb\tc'
+}
