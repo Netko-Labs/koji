@@ -1,0 +1,79 @@
+// Where each element is that the driver calls by a number. Drivers count up, so numbers that are near are asked
+// for together: 64 of them share a page, and a page is found by hashing.
+
+import { NONE } from './tree'
+
+const BITS: u32 = 6
+const PAGE: u32 = 64
+
+export class Places {
+  pages: Map<u32, u32>
+  slots: u32[]
+  // How many are in each page, and pages with nobody left.
+  held: u32[]
+  empty: u32[]
+  // The page that was changed last, and where it is.
+  recent: u32 = NONE
+  at: u32 = 0
+
+  get(id: u32): u32 {
+    const number = id >> BITS
+    const page = number == this.recent ? this.at : this.pages.get(number) ?? NONE
+    return page == NONE ? NONE : this.slots[page * PAGE + id % PAGE]
+  }
+
+  // Gives what was there.
+  set(id: u32, slot: u32): u32 {
+    if (id >> BITS != this.recent) this.turn(id >> BITS)
+    const at = this.at * PAGE + id % PAGE
+    const was = this.slots[at]
+    this.slots[at] = slot
+    if (was == NONE) this.held[this.at] += 1
+    return was
+  }
+
+  delete(id: u32) {
+    const number = id >> BITS
+    if (number != this.recent) {
+      if (!this.pages.has(number)) return
+      this.turn(number)
+    }
+    const at = this.at * PAGE + id % PAGE
+    if (this.slots[at] == NONE) return
+    this.slots[at] = NONE
+    this.held[this.at] -= 1
+    if (this.held[this.at] > 0) return
+    this.pages.delete(number)
+    this.empty.push(this.at)
+    this.recent = NONE
+  }
+
+  private turn(number: u32) {
+    this.recent = number
+    if (const page = this.pages.get(number)) {
+      this.at = page
+      return
+    }
+    if (const page = this.empty.pop()) {
+      this.at = page
+    } else {
+      this.at = u32(this.held.length)
+      this.held.push(0)
+      this.slots.resize(this.slots.length + usize(PAGE), NONE)
+    }
+    this.pages.set(number, this.at)
+  }
+}
+
+test 'numbers are found, near and far' {
+  let places = new Places()
+  for (const i of 0..1000) assert places.set(u32(i) * 7, u32(i)) == NONE
+  assert places.set(7, 9) == 1 && places.get(7) == 9 && places.get(8) == NONE
+  assert places.get(999 * 7) == 999 && places.get(4000000000) == NONE
+  for (const i of 0..900) places.delete(u32(i) * 7)
+  places.delete(3)
+  assert places.get(0) == NONE && places.get(899 * 7) == NONE && places.get(900 * 7) == 900
+  const pages = places.held.length
+  for (const i of 0..800) places.set(100000 + u32(i), u32(i))
+  assert places.held.length == pages && places.get(100799) == 799
+}
