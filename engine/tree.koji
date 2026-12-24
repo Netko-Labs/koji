@@ -124,23 +124,28 @@ export class Tree {
       this.root = slot
       this.news = true
     }
-    this.link(slot, parent, next)
+    this.attach(slot, parent, next)
     return slot
   }
 
   // It leaves, and all that is in it.
   remove(slot: u32) {
+    this.detach(slot)
+    this.forget(slot)
+  }
+
+  // Takes it out, to `attach` it again or to `forget` it.
+  detach(slot: u32) {
     const parent = this.parent[slot]
     this.unlink(slot)
     if (parent == NONE) this.root = NONE else this.mark(parent, SIZED | ORDER)
-    this.forget(slot)
   }
 
   // It goes elsewhere, with all that is in it.
   move(slot: u32, parent: u32, next: u32 = NONE) {
     this.mark(this.parent[slot], SIZED | ORDER)
     this.unlink(slot)
-    this.link(slot, parent, next)
+    this.attach(slot, parent, next)
   }
 
   // Says that `what` of an element is new, and to all around it that something inside is.
@@ -173,7 +178,7 @@ export class Tree {
     this.tallAt[slot] = UNKNOWN
   }
 
-  private link(slot: u32, parent: u32, next: u32) {
+  attach(slot: u32, parent: u32, next: u32) {
     this.parent[slot] = parent
     this.after[slot] = next
     this.before[slot] = NONE
@@ -194,7 +199,7 @@ export class Tree {
   }
 
   // The last one's place is used first, so what comes next lies in order again.
-  private forget(slot: u32) {
+  forget(slot: u32) {
     let inside = this.last[slot]
     while (inside != NONE) {
       const next = this.before[inside]

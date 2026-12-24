@@ -1,0 +1,64 @@
+// The reader over lines that make sense and lines that do not.
+
+import { Fields } from '../field'
+import { Reader } from '../read'
+import { NONE, Tree } from '../tree'
+import { Type } from '../type'
+
+const TREE = '{"type":"view","props":{"fill":true,"id":"1"},"children":[{"type":"view","props":{"gap":2,"scroll":true,"id":"2"},"children":[{"type":"text","props":{"id":"3","size":9},"children":["a"]},{"type":"text","props":{"id":"4","size":9},"children":["b","\\n"]}]},{"type":"view","props":{"gap":2,"id":"5"},"children":[]}]}'
+
+type All = { reader: Reader, tree: Tree, type: Type, fields: Fields }
+
+function shown(): All {
+  let all: All = { reader: new Reader(), tree: new Tree(), type: new Type(), fields: new Fields() }
+  assert all.reader.take(TREE, mut all.tree, mut all.type, mut all.fields)
+  return all
+}
+
+// Ids in the order they are shown in, a list for each view.
+function outline(tree: Tree, slot: u32): string {
+  let [text, at] = [`${tree.id[slot]}`, tree.first[slot]]
+  if (at == NONE) return text
+  while (at != NONE) {
+    text += at == tree.first[slot] ? '(' : ' '
+    text += outline(tree, at)
+    at = tree.after[at]
+  }
+  return `${text})`
+}
+
+test 'a whole tree, and the same again' {
+  let { reader, tree, type, fields } = shown()
+  assert outline(tree, tree.root) == '1(2(3 4) 5)' && reader.looks.length == 4
+  assert type.text(tree.says[tree.at(4)]) == 'b\n' && reader.looks[tree.look[tree.at(2)]].scroll
+  tree.scrollY[tree.at(2)] = 7
+  tree.focused = tree.at(5)
+  assert reader.take(TREE, mut tree, mut type, mut fields)
+  assert tree.count() == 5 && tree.scrollY[tree.at(2)] == 7 && tree.id[tree.focused] == 5
+  assert outline(tree, tree.root) == '1(2(3 4) 5)' && reader.looks.length == 4
+}
+
+test 'patches' {
+  let { reader, tree, type, fields } = shown()
+  const line = `{"patch":[{"op":"set","id":"3","node":{"type":"text","props":{"id":"3","size":9},"children":["c"]}},{"op":"move","id":"4","parent":"5"},{"op":"insert","parent":"2","before":"3","node":{"type":"input","props":{"id":"6","value":"v"}}},{"op":"remove","id":"3"}]}`
+  assert reader.take(line, mut tree, mut type, mut fields)
+  assert outline(tree, tree.root) == '1(2(6) 5(4))' && tree.count() == 5 && tree.at(3) == NONE
+  assert fields.all[tree.says[tree.at(6)]].text == 'v'
+  assert reader.take('{"patch":[{"op":"remove","id":"6"}]}', mut tree, mut type, mut fields)
+  assert outline(tree, tree.root) == '1(2 5(4))'
+}
+
+test 'a patch that makes no sense changes nothing' {
+  const good = '{"op":"remove","id":"3"},{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"7"},"children":[]}},{"op":"set","id":"2","node":{"type":"view","props":{"id":"2"},"children":[]}},{"op":"move","id":"4","parent":"5","before":"7"}'
+  for (const bad of ['{"op":"remove","id":"9"}', '{"op":"move","id":"5","parent":"5"}', '{"op":"insert","parent":"4","node":{', '{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"8"},"children":[{"type":"te', '{"op":"set","id":"4","node":{"type":"view","props":{"id":"4"},"children":[]}}', '{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"4"},"children":[]}}', '{"op":"remove","id":"1"}', '']) {
+    let { reader, tree, type, fields } = shown()
+    assert !reader.take(`{"patch":[${good},${bad}`, mut tree, mut type, mut fields)
+    assert outline(tree, tree.root) == '1(2(3 4) 5)' && reader.looks[tree.look[tree.at(2)]].scroll && tree.count() == 5
+  }
+}
+
+test 'a tree that ends too early changes nothing' {
+  let { reader, tree, type, fields } = shown()
+  for (const end of 0..TREE.length) assert !reader.take(TREE[:end], mut tree, mut type, mut fields)
+  assert outline(tree, tree.root) == '1(2(3 4) 5)' && tree.count() == 5
+}
