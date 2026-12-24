@@ -18,6 +18,11 @@ export type Split = { at: u32, slot: u32, spot: Spot }
 // Room for a text that had to grow once, so that it need not move others every time.
 const SLACK: usize = 8
 
+// The nearest whole number. A half goes up, and so does what may only have been added up to a bit less than one.
+function whole(x: f32): f32 {
+  return floor(x + 0.504)
+}
+
 // Whether what is in it is moved or cut on its own.
 export function parts(tree: Tree, looks: Look[], slot: u32): bool {
   const look = looks[tree.look[slot]]
@@ -61,8 +66,8 @@ export class Pen {
 
   boxOf(tree: Tree, slot: u32, at: Spot): Box {
     const [w, h] = [tree.w[slot] * this.scale, tree.h[slot] * this.scale]
-    const right = at.left + round(at.x + w) - round(at.x)
-    const bottom = at.top + round(at.y + h) - round(at.y)
+    const right = at.left + whole(at.x + w) - whole(at.x)
+    const bottom = at.top + whole(at.y + h) - whole(at.y)
     return { left: at.left, top: at.top, right, bottom }
   }
 
