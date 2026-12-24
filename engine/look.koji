@@ -104,6 +104,9 @@ export type Look = {
 }
 
 export function finish(mut look: Look) {
+  if (look.marginLeftAuto) look.margin.left = 0
+  if (look.marginRightAuto) look.margin.right = 0
+  if (look.marginTopAuto) look.margin.top = 0
   const { padding, border } = look
   look.inset = {
     top: padding.top + border.top,

@@ -1,0 +1,85 @@
+// What words cost: `koji run engine/type/measure.koji`. With `ONLY` in the environment one part is done over and
+// over, for a tool that counts.
+
+import { env } from 'std/env'
+import { now } from 'std/time'
+import { Shape } from '../rim'
+import { Type } from '../type'
+
+const WALL: usize = 2500
+const SHOWN: usize = 2000
+const ROUNDS: usize = 200
+
+function textsOf(from: usize): string[] {
+  let all: string[] = []
+  for (const i of from..from + WALL) {
+    all.push(`#${i}`)
+    all.push(`${i * 7919 % 100000}`)
+    all.push(`Record entry ${i}`)
+  }
+  return all
+}
+
+function ask(mut type: Type, texts: string[]): u32 {
+  let last: u32 = 0
+  for (const text of texts) last = type.run(text, { size: 11, lineHeight: 15 })
+  return last
+}
+
+function each(ms: f64, count: usize): string {
+  return (ms * 1000000 / f64(count)).toFixed(1)
+}
+
+function main() {
+  const start = now()
+  let type = new Type()
+  type.run('a', { size: 11, lineHeight: 15 })
+  const opened = now()
+  const only = env('ONLY') ?? ''
+  const texts = textsOf(0)
+  let back = textsOf(0)
+  back.reverse()
+  let shapes: Shape[] = []
+
+  const before = now()
+  ask(mut type, texts)
+  const fresh = now()
+  if (only == '' || only == 'same') {
+    for (const _ of 0..ROUNDS) ask(mut type, texts)
+  }
+  const same = now()
+  if (only == '' || only == 'mixed') {
+    for (const _ of 0..ROUNDS) ask(mut type, back)
+  }
+  const mixed = now()
+  type.run('b', { size: 11, lineHeight: 15 })
+  let runs: u32[] = []
+  for (const text of texts[:SHOWN]) runs.push(type.run(text, { size: 11, lineHeight: 15 }))
+  const first = now()
+  for (const [i, run] of runs.entries()) type.draw(run, f32(i % 50) * 23.3, f32(i / 50) * 15, 100, 'left', 0xffffffff, mut shapes)
+  const inked = now()
+  const glyphs = shapes.length
+  if (only == '' || only == 'draw') {
+    for (const _ of 0..ROUNDS) {
+      shapes.clear()
+      for (const [i, run] of runs.entries()) type.draw(run, f32(i % 50) * 23.3, f32(i / 50) * 15, 100, 'left', 0xffffffff, mut shapes)
+    }
+  }
+  const drawn = now()
+  if (only == '' || only == 'room') {
+    let sum: f32 = 0
+    for (const _ of 0..ROUNDS) {
+      for (const run of runs) sum += type.room(run, 500).width
+    }
+    if (sum < 0) panic('no')
+  }
+  const measured = now()
+
+  console.log(`the first font:     ${(opened - start).toFixed(2)} ms`)
+  console.log(`a new text:         ${each(fresh - before, texts.length)} ns, all ${(fresh - before).toFixed(2)} ms`)
+  console.log(`known, same order:  ${each(same - fresh, texts.length * ROUNDS)} ns`)
+  console.log(`known, other order: ${each(mixed - same, texts.length * ROUNDS)} ns`)
+  console.log(`first ${SHOWN} drawn:   ${(inked - first).toFixed(2)} ms, ${glyphs} glyphs`)
+  console.log(`drawn again:        ${each(drawn - inked, runs.length * ROUNDS)} ns a text, ${each(drawn - inked, glyphs * ROUNDS)} a glyph`)
+  console.log(`room:               ${each(measured - drawn, runs.length * ROUNDS)} ns`)
+}

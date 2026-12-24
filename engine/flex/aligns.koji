@@ -1,0 +1,13 @@
+// What a view does with the room left over.
+
+import { Look } from '../look'
+
+// Whether something in `around` is as large as the line it is in, unless its props say how large it is.
+export function stretches(look: Look, around: Look): bool {
+  return (look.alignSelf ?? around.align ?? 'stretch') == 'stretch'
+}
+
+// How far from the start of its line something is that leaves `free` of it, or lacks it if that is less than 0.
+export function aligned(look: Look, around: Look, free: f32): f32 {
+  return match (look.alignSelf ?? around.align ?? 'stretch') { 'center' => free / 2, 'end' => free, _ => 0 }
+}

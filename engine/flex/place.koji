@@ -1,0 +1,205 @@
+// Where everything goes in a view whose size is known.
+
+import { Fields } from '../field'
+import { Look } from '../look'
+import { FIRM, INSIDE, MOVED, NEW, NONE, PAINT, SIZED, Tree } from '../tree'
+import { Type } from '../type'
+import { aligned, stretches } from './aligns'
+import { float } from './float'
+import { flexed } from './lengths'
+import { contentHeight, fitted, insetX, insetY, lineHeight, marginX, marginY, saidHeight, saidWidth, widthIn, withinX, withinY } from './sizes'
+
+const OTHERS: u8 = 255 - SIZED - INSIDE - FIRM - NEW
+
+// `firm` is whether its height is known without looking at what is in it.
+export function place(slot: u32, x: f32, y: f32, w: f32, h: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+  const state = tree.state[slot]
+  const same = tree.w[slot] == w && tree.h[slot] == h && (state & FIRM != 0) == firm
+  if (state & NEW == 0) {
+    const moved = tree.x[slot] != x || tree.y[slot] != y
+    const what = (moved ? MOVED : 0) | (tree.w[slot] != w || tree.h[slot] != h ? PAINT : 0)
+    if (what != 0) tree.mark(slot, what)
+  }
+  tree.x[slot] = x
+  tree.y[slot] = y
+  if (same && state & (SIZED | INSIDE) == 0) return
+  tree.w[slot] = w
+  tree.h[slot] = h
+  tree.state[slot] = (tree.state[slot] & OTHERS) | (firm ? FIRM : 0)
+  if (tree.kind[slot] != 'view') return
+  if (tree.first[slot] != NONE) fill(slot, firm, mut tree, looks, mut type, fields)
+  measured(slot, mut tree, looks)
+}
+
+type Line = { start: u32, end: u32, size: f32 }
+
+function fill(slot: u32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+  const look = looks[tree.look[slot]]
+  const row = look.direction == 'row'
+  const wide = max(tree.w[slot] - insetX(look), 0)
+  const high = max(tree.h[slot] - insetY(look), 0)
+  const [inside, across] = [row ? wide : high, row ? high : wide]
+  let floats = false
+  if (!look.wrap) {
+    // Whoever measured a row at this width left the lengths of what is in it.
+    if (!row || tree.tallAt[slot] != tree.w[slot]) flexed(slot, tree.first[slot], inside, across, firm || row, mut tree, looks, mut type, fields)
+    floats = line(slot, tree.first[slot], NONE, 0, across, firm, mut tree, looks, mut type, fields)
+  } else {
+    let lines: Line[] = []
+    let start = tree.first[slot]
+    let free = across + (row ? look.gapY : look.gapX)
+    while (start != NONE) {
+      const end = flexed(slot, start, inside, across, firm || row, mut tree, looks, mut type, fields)
+      const size = row
+        ? lineHeight(slot, start, end, across, mut tree, looks, mut type, fields)
+        : lineWidth(start, end, across, mut tree, looks, mut type, fields)
+      lines.push({ start, end, size })
+      free -= size + (row ? look.gapY : look.gapX)
+      start = end
+    }
+    const more = max(free, 0) / f32(lines.length)
+    let at: f32 = 0
+    for (const { start, end, size } of lines) {
+      if (line(slot, start, end, at, size + more, firm, mut tree, looks, mut type, fields)) floats = true
+      at += size + more + (row ? look.gapY : look.gapX)
+    }
+  }
+  if (!floats) return
+  let child = tree.first[slot]
+  while (child != NONE) {
+    if (looks[tree.look[child]].absolute) float(child, slot, mut tree, looks, mut type, fields)
+    child = tree.after[child]
+  }
+}
+
+// How wide a line of a column that wraps is.
+function lineWidth(start: u32, end: u32, across: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  let width: f32 = 0
+  let child = start
+  while (child != end) {
+    const look = looks[tree.look[child]]
+    if (!look.absolute) {
+      const said = saidWidth(look, false, across) ?? fitted(child, max(across - marginX(look), 0), mut tree, looks, mut type, fields)
+      width = max(width, withinX(said, look) + marginX(look))
+    }
+    child = tree.after[child]
+  }
+  return width
+}
+
+// Places what is in one line, `at` from the edge of what is in the view and `across` high in a row or wide in a column.
+// Says whether there is anything between them that is `absolute`.
+function line(slot: u32, start: u32, end: u32, at: f32, across: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): bool {
+  const look = looks[tree.look[slot]]
+  const row = look.direction == 'row'
+  const gap = row ? look.gapX : look.gapY
+  let free = row ? tree.w[slot] - insetX(look) : tree.h[slot] - insetY(look)
+  let [count, autos, lined, floats] = [f32(0), f32(0), false, false]
+  let child = start
+  while (child != end) {
+    const inner = looks[tree.look[child]]
+    if (!inner.absolute) {
+      free -= tree.aim[child] + (row ? marginX(inner) : marginY(inner)) + (count > 0 ? gap : 0)
+      count += 1
+      if (row ? inner.marginLeftAuto : inner.marginTopAuto) autos += 1
+      if (row && inner.marginRightAuto) autos += 1
+      if (row && (inner.alignSelf ?? look.align) == 'baseline') lined = true
+    } else {
+      floats = true
+    }
+    child = tree.after[child]
+  }
+  if (free <= 0) autos = 0
+  const each = autos > 0 ? free / autos : 0
+  let [next, more] = [row ? look.inset.left : look.inset.top, gap]
+  if (autos == 0) {
+    match (look.justify ?? 'start') {
+      'center' => next += free / 2,
+      'end' => next += free,
+      'between' => { if (count > 1 && free > 0) more += free / (count - 1) },
+      'start' => {},
+    }
+  }
+  const room = tree.h[slot] - insetY(look)
+  const words = lined ? lineTop(start, end, look, room, mut tree, looks, mut type, fields) : 0
+  child = start
+  while (child != end) {
+    const inner = looks[tree.look[child]]
+    if (!inner.absolute) {
+      // Nothing is smaller than its edges, though taffy finds out too late to make others give way.
+      const edges = inner.direction == look.direction && tree.first[child] != NONE ? 0 : row ? insetX(inner) : insetY(inner)
+      const size = max(tree.aim[child], edges)
+      if (row) {
+        next += inner.margin.left + (inner.marginLeftAuto ? each : 0)
+        const said = saidHeight(inner, size, room)
+        const whole = said == null && stretches(inner, look) && !inner.marginTopAuto
+        const height = withinY(said ?? (whole ? across - marginY(inner) : contentHeight(child, size, mut tree, looks, mut type, fields)), inner)
+        const left = across - height - marginY(inner)
+        let y = at + look.inset.top + inner.margin.top + (inner.marginTopAuto ? left : aligned(inner, look, left))
+        if (lined && (inner.alignSelf ?? look.align) == 'baseline') y = at + look.inset.top + words - placedBaseline(child, tree, looks, type)
+        settle(child, next, y, size, height, whole || said != null, mut tree, looks, mut type, fields)
+        next += size + inner.margin.right + (inner.marginRightAuto ? each : 0) + more
+      } else {
+        next += inner.margin.top + (inner.marginTopAuto ? each : 0)
+        const width = widthIn(child, look, tree.w[slot] - insetX(look), across, mut tree, looks, mut type, fields)
+        const left = across - width - marginX(inner)
+        const pushed = inner.marginLeftAuto ? left / (inner.marginRightAuto ? 2 : 1) : inner.marginRightAuto ? 0 : aligned(inner, look, left)
+        const known = firm || saidHeight(inner, width, null) != null
+        settle(child, at + look.inset.left + inner.margin.left + pushed, next, width, size, known, mut tree, looks, mut type, fields)
+        next += size + inner.margin.bottom + more
+      }
+    }
+    child = tree.after[child]
+  }
+  return floats
+}
+
+// With `top` and the like it is shown somewhere else than where it takes its room.
+function settle(slot: u32, x: f32, y: f32, w: f32, h: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+  const { left, right, top, bottom } = looks[tree.look[slot]]
+  place(slot, x + (left ?? -(right ?? 0)), y + (top ?? -(bottom ?? 0)), w, h, firm, mut tree, looks, mut type, fields)
+}
+
+// How far under the top of a line the baseline is that some in it share. They have to be placed to say.
+function lineTop(start: u32, end: u32, around: Look, room: f32, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  let top: f32 = 0
+  let child = start
+  while (child != end) {
+    const look = looks[tree.look[child]]
+    if (!look.absolute && (look.alignSelf ?? around.align) == 'baseline') {
+      const width = tree.aim[child]
+      const said = saidHeight(look, width, room)
+      const height = withinY(said ?? contentHeight(child, width, mut tree, looks, mut type, fields), look)
+      place(child, tree.x[child], tree.y[child], width, height, said != null, mut tree, looks, mut type, fields)
+      top = max(top, look.margin.top + placedBaseline(child, tree, looks, type))
+    }
+    child = tree.after[child]
+  }
+  return top
+}
+
+// How far under its top the first line in it is. Without words that is all of its height.
+function placedBaseline(slot: u32, tree: Tree, looks: Look[], type: Type): f32 {
+  if (tree.kind[slot] == 'text') return looks[tree.look[slot]].inset.top + type.baseline(tree.says[slot])
+  let child = tree.kind[slot] == 'view' ? tree.first[slot] : NONE
+  while (child != NONE && looks[tree.look[child]].absolute) child = tree.after[child]
+  return child == NONE ? tree.h[slot] : tree.y[child] + placedBaseline(child, tree, looks, type)
+}
+
+// How large what is in a view that cuts it off is, with the view's own edges. It cannot stay scrolled past that.
+function measured(slot: u32, mut tree: Tree, looks: Look[]) {
+  const { scroll, scrollX, clip, padding, border } = looks[tree.look[slot]]
+  if (!scroll && !scrollX && !clip) return
+  let [width, height] = [f32(0), f32(0)]
+  let child = tree.first[slot]
+  while (child != NONE) {
+    const { margin } = looks[tree.look[child]]
+    width = max(width, tree.x[child] + tree.w[child] + margin.right)
+    height = max(height, tree.y[child] + tree.h[child] + margin.bottom)
+    child = tree.after[child]
+  }
+  tree.insideW[slot] = width + padding.right + border.right
+  tree.insideH[slot] = height + padding.bottom + border.bottom
+  tree.scrollX[slot] = clamp(tree.scrollX[slot], 0, max(tree.insideW[slot] - tree.w[slot], 0))
+  tree.scrollY[slot] = clamp(tree.scrollY[slot], 0, max(tree.insideH[slot] - tree.h[slot], 0))
+}

@@ -1,0 +1,61 @@
+import { Weight } from 'std/tags'
+import { CLOSE, Happened, SIZE, Shape, rim_close, rim_draw, rim_event, rim_open, rim_ready, rim_shapes, rim_wait } from '../../rim'
+import { Type } from '../../type'
+import { Said, scene } from './scene'
+
+function weightOf(weight: Weight): u32 {
+  return match (weight) {
+    'thin' => 100,
+    'extralight' => 200,
+    'light' => 300,
+    'normal' => 400,
+    'medium' => 500,
+    'semibold' => 600,
+    'bold' => 700,
+    'extrabold' => 800,
+    'black' => 900,
+  }
+}
+
+function drawAll(mut type: Type, all: Said[], mut shapes: Shape[]) {
+  shapes.clear()
+  for (const said of all) {
+    const { size, lineHeight, mono, display, tabular, italic, truncate } = said
+    const run = type.run(said.text, { size, weight: weightOf(said.weight), lineHeight, mono, display, tabular, italic, truncate })
+    const [x, y] = [round(said.x * type.scale), round(said.y * type.scale)]
+    const width = round((said.x + said.width) * type.scale) - x
+    type.draw(run, x / type.scale, y / type.scale, width / type.scale, said.align, said.soft ? 0xffaaa1a1 : 0xfff5f4f4, mut shapes)
+  }
+}
+
+function main() {
+  if (rim_open('look\0'.bytes(), 'koji.look\0'.bytes(), 1200, 800) != 0) return
+  const all = scene()
+  let type = new Type()
+  let shapes: Shape[] = []
+  let event: Happened = {}
+  let none: u8[] = []
+  let [w, h]: [f32, f32] = [0, 0]
+  let news = false
+  while (rim_wait([], mut none, 0, -1) >= 0) {
+    while (rim_event(mut event) != 0) {
+      if (event.what == CLOSE) {
+        rim_close()
+        return
+      }
+      if (event.what == SIZE) {
+        type.rescale(event.scale)
+        w = event.x * event.scale
+        h = event.y * event.scale
+        news = true
+      }
+    }
+    if (!news || rim_ready() == 0) continue
+    news = false
+    const era = type.era
+    drawAll(mut type, all, mut shapes)
+    if (type.era != era) drawAll(mut type, all, mut shapes)
+    rim_shapes(0, shapes, shapes.length)
+    rim_draw([{ first: 0, count: u32(shapes.length), left: 0, top: 0, right: w, bottom: h }], 1, 0xff0b0909)
+  }
+}

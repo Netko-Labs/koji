@@ -1,0 +1,38 @@
+import { Element } from 'std/ui'
+import { run } from 'std/window'
+import { GROUND, INK, SOFT, Said, scene } from './scene'
+
+class Look {
+  all: Said[]
+
+  render(): Element {
+    return (
+      <view fill relative background={GROUND}>
+        {this.all.map(said => (
+          <view absolute left={said.x} top={said.y} width={said.width}>
+            <text
+              size={said.size}
+              weight={said.weight}
+              lineHeight={said.lineHeight}
+              mono={said.mono}
+              display={said.display}
+              tabular={said.tabular}
+              italic={said.italic}
+              truncate={said.truncate}
+              align={said.align}
+              color={said.soft ? SOFT : INK}
+            >
+              {said.text}
+            </text>
+          </view>
+        ))}
+      </view>
+    )
+  }
+}
+
+function main() {
+  let look = new Look()
+  look.all = scene()
+  run(look, title: 'look', width: 1200, height: 800)
+}

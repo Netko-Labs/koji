@@ -87,6 +87,10 @@ static void save(void) {
   snprintf(name, sizeof name, "/fonts.%d", (int)getpid());
   if (!cache_path(folder, sizeof folder, "") || !cache_path(path, sizeof path, "/fonts")) return;
   if (!cache_path(fresh, sizeof fresh, name)) return;
+  char *const last = strrchr(folder, '/');
+  *last = 0;
+  mkdir(folder, 0700);
+  *last = '/';
   mkdir(folder, 0755);
   const int file = open(fresh, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
   if (file < 0) return;
