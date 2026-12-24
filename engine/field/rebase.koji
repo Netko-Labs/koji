@@ -1,0 +1,88 @@
+// What was typed, done again to what the driver wrote meanwhile: `field/rebase.rs` of mirin's.
+
+import { back } from './words'
+
+export type Rebased = { text: string, caret: usize }
+
+// One text made another by changing one part of it: `start..end` became the `count` bytes from `start`.
+type Splice = { start: usize, end: usize, count: usize }
+
+function continues(bytes: u8[], at: usize): bool {
+  return at < bytes.length && bytes[at] & 0xc0 == 0x80
+}
+
+function splice(from: u8[], to: u8[]): Splice {
+  const shortest = min(from.length, to.length)
+  let start: usize = 0
+  while (start < shortest && from[start] == to[start]) start += 1
+  while (start > 0 && (continues(from, start) || continues(to, start))) start -= 1
+  let tail: usize = 0
+  while (tail < shortest - start && from[from.length - 1 - tail] == to[to.length - 1 - tail]) tail += 1
+  while (tail > 0 && continues(from, from.length - tail)) tail -= 1
+  return { start, end: from.length - tail, count: to.length - tail - start }
+}
+
+// Both knew `known`. Somebody made it `held`, with the caret at `caret`, and the driver `written`.
+export function rebase(known: string, held: string, caret: usize, written: string): Rebased {
+  const typed = splice(known.bytes(), held.bytes())
+  const wrote = splice(known.bytes(), written.bytes())
+  const typedText = held[typed.start:typed.start + typed.count]
+  const wroteText = written[wrote.start:wrote.start + wrote.count]
+  const tail = max(typed.end, wrote.end)
+  let text = ''
+  let typedAt: usize = 0
+  if (typed.start < wrote.start) {
+    text.append(known[:typed.start])
+    typedAt = text.length
+    text.append(typedText)
+    text.append(known[min(typed.end, wrote.start):wrote.start])
+    text.append(wroteText)
+  } else {
+    text.append(known[:wrote.start])
+    text.append(wroteText)
+    if (typed.start >= wrote.end) text.append(known[wrote.end:typed.start])
+    typedAt = text.length
+    text.append(typedText)
+  }
+  const body = text.length
+  text.append(known[tail:])
+  let at = body
+  if (typed.start <= caret <= typed.start + typed.count) {
+    at = typedAt + (caret - typed.start)
+  } else if (caret < typed.start) {
+    at = caret <= wrote.start ? caret : caret >= wrote.end ? caret - (wrote.end - wrote.start) + wrote.count : wrote.start + wrote.count
+  } else {
+    const old = caret - typed.count + (typed.end - typed.start)
+    if (old >= tail) at = text.length - (known.length - old)
+  }
+  if (continues(text.bytes(), at)) at = back(text.bytes(), at)
+  return { text, caret: at }
+}
+
+function typed(known: string, held: string, written: string): string {
+  return rebase(known, held, held.length, written).text
+}
+
+test 'typing goes after what the driver wrote at the same place' {
+  assert rebase('', '*6=', 3, '7') == Rebased({ text: '7*6=', caret: 4 })
+  assert typed('5', '5*', '57') == '57*'
+}
+
+test 'typing before or after it keeps its place' {
+  assert typed('1250', '12503', '1,250') == '1,2503'
+  assert rebase('world', 'hello world', 6, 'world!') == Rebased({ text: 'hello world!', caret: 6 })
+  assert typed('abc', 'abcd', '') == 'd'
+  assert rebase('abc', 'abdc', 3, 'xyz').text == 'xyzd'
+  assert typed('abc', 'ab', 'abc!') == 'ab!'
+  assert rebase('abcdef', 'aef', 1, 'abXf').text == 'aXf'
+  assert rebase('abcdef', 'abZef', 3, 'aef').text == 'aZef'
+}
+
+test 'the caret stays with what it was in' {
+  assert rebase('ab', 'abc', 0, 'xxab') == Rebased({ text: 'xxabc', caret: 0 })
+  assert rebase('ab', 'abc', 1, 'xxab') == Rebased({ text: 'xxabc', caret: 3 })
+  assert rebase('one two', 'one, two', 8, 'ONE two') == Rebased({ text: 'ONE, two', caret: 8 })
+  assert rebase('é', 'é😀', 6, 'ñé') == Rebased({ text: 'ñé😀', caret: 8 })
+  assert rebase('é', 'è', 2, 'éa') == Rebased({ text: 'èa', caret: 2 })
+  assert rebase('abc', 'abc', 3, 'xyz') == Rebased({ text: 'xyz', caret: 3 })
+}
