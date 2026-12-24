@@ -2,7 +2,13 @@
 // side and says what each thing means.
 
 import './rim/window.c'
+import './rim/queue.c'
+import './rim/input.c'
+import './rim/protocols.c'
 import './rim/gpu.c'
+import './rim/pipeline.c'
+import './rim/shapes.c'
+import './rim/frame.c'
 import './rim/type.c'
 import 'pkg:wayland-client'
 import 'pkg:xkbcommon'
