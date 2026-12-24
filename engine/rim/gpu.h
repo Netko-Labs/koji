@@ -57,6 +57,7 @@ int32_t pipeline_open(void);
 
 // shapes.c: the list on the GPU, with room for at least `count`, or NULL.
 VkBuffer shapes_buffer(size_t count);
+const Shape *shapes_all(void);
 void shapes_close(void);
 
 // frame.c

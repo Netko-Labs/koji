@@ -1,0 +1,94 @@
+// The rim without a window: what waits to be read, and what of a frame is new.
+
+import './tests.c'
+import { Draw, GLYPH, Happened, KEY, MOVE, SHADOW, SIZE, Shape, WHEEL, rim_event, rim_open, rim_text } from '../rim'
+import { setEnv } from 'std/env'
+import { textOf } from 'std/lines'
+
+extern function test_happened(event: Happened, text: u8[], length: usize)
+extern function test_changed(at: u32, was: Shape)
+extern function test_damage(shapes: Shape[], draws: Draw[], count: usize, mut into: i32[])
+
+function read(): Happened | null {
+  let event: Happened = {}
+  return rim_event(mut event) != 0 ? event : null
+}
+
+function damage(shapes: Shape[], draws: Draw[]): i32[] {
+  let area: i32[] = [0, 0, 0, 0]
+  test_damage(shapes, draws, draws.length, mut area)
+  return area[0] >= area[2] || area[1] >= area[3] ? [] : area
+}
+
+test 'moves and turns of the wheel that nobody read are one, and the last size counts' {
+  test_happened({ what: SIZE, x: 100, y: 50 }, [], 0)
+  test_happened({ what: MOVE, x: 1, y: 1 }, [], 0)
+  test_happened({ what: MOVE, x: 2, y: 3 }, [], 0)
+  test_happened({ what: WHEEL, y: 10 }, [], 0)
+  test_happened({ what: WHEEL, y: 5 }, [], 0)
+  test_happened({ what: MOVE, x: 4, y: 4 }, [], 0)
+  test_happened({ what: SIZE, x: 200, y: 60 }, [], 0)
+  const moved = read()
+  assert moved != null && moved.what == MOVE && moved.x == 2 && moved.y == 3
+  const wheel = read()
+  assert wheel != null && wheel.what == WHEEL && wheel.y == 15
+  assert (read() ?? {}).x == 4 && (read() ?? {}).x == 200 && read() == null
+}
+
+test 'every key is kept, with what it types' {
+  for (const i of 0..200) test_happened({ what: KEY, key: u32(i) }, `${i}é`.bytes(), `${i}é`.bytes().length)
+  let typed: u8[] = []
+  for (const i of 0..200) {
+    assert (read() ?? {}).key == u32(i)
+    const length = rim_text(mut typed, 0)
+    typed.resize(length, 0)
+    rim_text(mut typed, length)
+    assert textOf(typed) == `${i}é`
+  }
+  assert read() == null
+}
+
+test 'only what is not as it was is painted' {
+  const window: Draw = { first: 0, count: 100, left: 0, top: 0, right: 500, bottom: 500 }
+  let layer: Draw = { first: 100, count: 100, dy: -30, left: 50, top: 50, right: 300, bottom: 200 }
+  let shapes: Shape[] = []
+  for (const i of 0..200) shapes.push({ x: 10, y: f32(i % 100) * 10, w: 20, h: 10 })
+  damage(shapes, [window, layer])
+  assert damage(shapes, [window, layer]) == []
+
+  // Where it was and where it is, with a pixel around.
+  test_changed(3, shapes[3])
+  shapes[3].x = 40
+  assert damage(shapes, [window, layer]) == [9, 29, 61, 41]
+
+  // A layer moves its shapes and cuts them off.
+  test_changed(109, shapes[109])
+  shapes[109].x = 45
+  assert damage(shapes, [window, layer]) == [50, 59, 66, 71]
+  test_changed(100, shapes[100])
+  shapes[100].fill = 1
+  assert damage(shapes, [window, layer]) == []
+
+  // Scrolling is all of the layer, and no more.
+  layer.dy = -31
+  assert damage(shapes, [window, layer]) == [50, 50, 300, 200]
+
+  // Many at once are all that is drawn from where they are.
+  for (const i of 100..200) test_changed(u32(i), shapes[i])
+  assert damage(shapes, [window, layer]) == [50, 50, 300, 200]
+  assert damage(shapes, [window]) == [50, 50, 300, 200]
+}
+
+test 'a shadow is new as far as it reaches' {
+  const all: Draw = { first: 0, count: 1, left: 0, top: 0, right: 500, bottom: 500 }
+  let shapes: Shape[] = [{ x: 100, y: 100, w: 50, h: 50, border: 10, kind: SHADOW }]
+  damage(shapes, [all])
+  test_changed(0, shapes[0])
+  shapes[0].fill = 1
+  assert damage(shapes, [all]) == [69, 69, 181, 181]
+}
+
+test 'without a compositor it says so' {
+  setEnv('WAYLAND_DISPLAY', 'nobody-is-here')
+  assert rim_open('T\0'.bytes(), 't\0'.bytes(), 100, 100) == -1
+}
