@@ -26,7 +26,10 @@ static struct {
   struct xdg_surface *role;
   struct xdg_toplevel *top;
   struct wl_callback *frame;
+  struct wp_fractional_scale_v1 *scale;
+  struct zxdg_toplevel_decoration_v1 *decoration;
   uint32_t width, height;  // of the configure that is coming in
+  uint32_t answered;       // the serial of the last one that was told it was heard
   bool configured;
 } own;
 
@@ -34,7 +37,7 @@ static struct {
 
 static void resized(void) {
   window.behind = true;
-  happened((RimEvent){.what = RIM_SIZE, .x = window.room.width, .y = window.room.height, .scale = window.room.scale / 120.0f}, NULL);
+  happened((RimEvent){.what = RIM_SIZE, .x = window.room.width, .y = window.room.height, .scale = window.room.scale / 120.0f}, NULL, 0);
 }
 
 static void on_ping(void *data, struct xdg_wm_base *shell, uint32_t serial) {
@@ -50,7 +53,7 @@ static void on_top_configure(void *data, struct xdg_toplevel *top, int32_t width
 }
 static void on_top_close(void *data, struct xdg_toplevel *top) {
   (void)data, (void)top;
-  happened((RimEvent){.what = RIM_CLOSE}, NULL);
+  happened((RimEvent){.what = RIM_CLOSE}, NULL, 0);
 }
 static void on_bounds(void *data, struct xdg_toplevel *top, int32_t width, int32_t height) {
   (void)data, (void)top, (void)width, (void)height;
@@ -63,8 +66,15 @@ static const struct xdg_toplevel_listener top_listener = {
     .wm_capabilities = on_capabilities,
 };
 
+// Each is answered once: a change of scale comes without one.
+static void answer(uint32_t serial) {
+  if (serial == own.answered) return;
+  xdg_surface_ack_configure(own.role, serial);
+  own.answered = serial;
+}
+
 static void on_configure(void *data, struct xdg_surface *role, uint32_t serial) {
-  (void)data;
+  (void)data, (void)role;
   bool other = own.width != window.room.width || own.height != window.room.height;
   window.room.width = own.width;
   window.room.height = own.height;
@@ -73,7 +83,7 @@ static void on_configure(void *data, struct xdg_surface *role, uint32_t serial) 
     own.configured = true;
     resized();
   } else if (!window.behind) {
-    xdg_surface_ack_configure(role, serial);
+    answer(serial);
     wl_surface_commit(window.surface);
   }
 }
@@ -125,6 +135,7 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name, c
   BIND(own.decorations, zxdg_decoration_manager_v1, 1);
   BIND(own.viewporter, wp_viewporter, 1);
   BIND(own.scales, wp_fractional_scale_manager_v1, 1);
+  BIND(window.clips, wl_data_device_manager, 3);
   BIND(window.shapes, wp_cursor_shape_manager_v1, 1);
   if (version >= 4) BIND(own.buffers, zwp_linux_dmabuf_v1, 4);
   if (!window.seat && version >= 5) BIND(window.seat, wl_seat, 9);
@@ -156,11 +167,12 @@ int32_t rim_open(const uint8_t *title, const uint8_t *app, uint32_t width, uint3
   window.room = (Room){.width = width, .height = height, .scale = 120};
   xdg_wm_base_add_listener(own.shell, &shell_listener, NULL);
   input_open();
+  clip_open();
   window.surface = wl_compositor_create_surface(own.compositor);
   window.viewport = wp_viewporter_get_viewport(own.viewporter, window.surface);
   if (own.scales) {
-    struct wp_fractional_scale_v1 *scale = wp_fractional_scale_manager_v1_get_fractional_scale(own.scales, window.surface);
-    wp_fractional_scale_v1_add_listener(scale, &scale_listener, NULL);
+    own.scale = wp_fractional_scale_manager_v1_get_fractional_scale(own.scales, window.surface);
+    wp_fractional_scale_v1_add_listener(own.scale, &scale_listener, NULL);
   }
   own.role = xdg_wm_base_get_xdg_surface(own.shell, window.surface);
   xdg_surface_add_listener(own.role, &role_listener, NULL);
@@ -169,9 +181,8 @@ int32_t rim_open(const uint8_t *title, const uint8_t *app, uint32_t width, uint3
   xdg_toplevel_set_title(own.top, (const char *)title);
   xdg_toplevel_set_app_id(own.top, (const char *)app);
   if (own.decorations) {
-    struct zxdg_toplevel_decoration_v1 *decoration =
-        zxdg_decoration_manager_v1_get_toplevel_decoration(own.decorations, own.top);
-    zxdg_toplevel_decoration_v1_set_mode(decoration, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    own.decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(own.decorations, own.top);
+    zxdg_toplevel_decoration_v1_set_mode(own.decoration, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
   }
   struct zwp_linux_dmabuf_feedback_v1 *feedback = NULL;
   if (own.buffers) {
@@ -189,10 +200,28 @@ int32_t rim_open(const uint8_t *title, const uint8_t *app, uint32_t width, uint3
 void rim_close(void) {
   if (!window.display) return;
   gpu_close();
+  clip_close();
   input_close();
-  if (own.top) xdg_toplevel_destroy(own.top);
-  if (own.role) xdg_surface_destroy(own.role);
-  if (window.surface) wl_surface_destroy(window.surface);
+#define DROP(it, how) \
+  if (it) how(it)
+  DROP(own.frame, wl_callback_destroy);
+  DROP(own.decoration, zxdg_toplevel_decoration_v1_destroy);
+  DROP(own.scale, wp_fractional_scale_v1_destroy);
+  DROP(window.viewport, wp_viewport_destroy);
+  DROP(own.top, xdg_toplevel_destroy);
+  DROP(own.role, xdg_surface_destroy);
+  DROP(window.surface, wl_surface_destroy);
+  DROP(window.clips, wl_data_device_manager_destroy);
+  DROP(window.shapes, wp_cursor_shape_manager_v1_destroy);
+  DROP(window.seat, wl_seat_destroy);
+  DROP(own.buffers, zwp_linux_dmabuf_v1_destroy);
+  DROP(own.scales, wp_fractional_scale_manager_v1_destroy);
+  DROP(own.viewporter, wp_viewporter_destroy);
+  DROP(own.decorations, zxdg_decoration_manager_v1_destroy);
+  DROP(own.shell, xdg_wm_base_destroy);
+  DROP(own.compositor, wl_compositor_destroy);
+  DROP(own.registry, wl_registry_destroy);
+#undef DROP
   wl_display_disconnect(window.display);
   memset(&window, 0, sizeof window);
   memset(&own, 0, sizeof own);
@@ -207,8 +236,9 @@ int32_t rim_ready(void) {
 void frame_starts(void) {
   if (window.behind) {
     window.behind = window.told.width != window.room.width || window.told.height != window.room.height || window.told.scale != window.room.scale;
-    xdg_surface_ack_configure(own.role, window.behind ? window.told.serial : window.room.serial);
+    answer(window.behind ? window.told.serial : window.room.serial);
   }
+  if (own.frame) wl_callback_destroy(own.frame);
   own.frame = wl_surface_frame(window.surface);
   wl_callback_add_listener(own.frame, &frame_listener, NULL);
   window.waiting = true;
@@ -217,9 +247,10 @@ void frame_starts(void) {
 #define FILES 64
 
 int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t millis) {
-  struct pollfd all[FILES + 1];
+  // The first is the compositor and the second a paste. `poll` passes over a file of -1.
+  struct pollfd all[FILES + 2];
   if (count > FILES) return sorry("too many files to wait for");
-  for (size_t i = 0; i < count; i++) all[i + 1] = (struct pollfd){.fd = files[i], .events = POLLIN};
+  for (size_t i = 0; i < count; i++) all[i + 2] = (struct pollfd){.fd = files[i], .events = POLLIN};
   int64_t until = millis < 0 ? INT64_MAX : millis_now() + millis;
   for (;;) {
     while (wl_display_prepare_read(window.display)) {
@@ -227,22 +258,24 @@ int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t mil
     }
     bool full = wl_display_flush(window.display) < 0 && errno == EAGAIN;
     all[0] = (struct pollfd){.fd = wl_display_get_fd(window.display), .events = POLLIN | (full ? POLLOUT : 0)};
-    int64_t next = input_next(), left = 0;
+    all[1] = (struct pollfd){.fd = clip_file(), .events = POLLIN};
+    int64_t next = keyboard_next(), left = 0;
     if (next > until) next = until;
     bool over = happenings() || (window.refused && !window.waiting);
     if (!over && next == INT64_MAX) left = -1;
     else if (!over) left = next - millis_now();
     if (next != INT64_MAX && left < 0) left = 0;
-    int some = poll(all, count + 1, left > 1 << 30 ? 1 << 30 : (int)left);
+    int some = poll(all, count + 2, left > 1 << 30 ? 1 << 30 : (int)left);
     if (some > 0 && all[0].revents & (POLLIN | POLLERR | POLLHUP)) {
       if (wl_display_read_events(window.display) < 0) return -1;
     } else {
       wl_display_cancel_read(window.display);
     }
     if (wl_display_dispatch_pending(window.display) < 0) return -1;
-    if (next != INT64_MAX) input_repeat(millis_now());
+    if (some > 0 && all[1].revents) clip_read();
+    if (next != INT64_MAX) keyboard_repeat(millis_now());
     for (size_t i = 0; i < count; i++) {
-      ready[i] = some > 0 && all[i + 1].revents != 0;
+      ready[i] = some > 0 && all[i + 2].revents != 0;
       over |= ready[i];
     }
     if (window.refused && !window.waiting) over = true;

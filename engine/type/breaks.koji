@@ -209,6 +209,11 @@ function breaksOf(text: string): usize[] {
   return all
 }
 
+// What is taken off before the …: spaces, and the signs of ASCII.
+export function isTrimmed(byte: u8): bool {
+  return byte <= 47 || 58 <= byte <= 64 || 91 <= byte <= 96 || 123 <= byte <= 126
+}
+
 test 'lines end at spaces, after hyphens, and between ideographs' {
   assert breaksOf('').isEmpty() && breaksOf('word').isEmpty()
   assert breaksOf('a big  day') == [2, 7]
