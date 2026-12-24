@@ -2,8 +2,10 @@
 
 import { Field, Mark } from '../field'
 import { selected } from './edit'
+import { after } from './words'
 import { Look } from '../look'
-import { Type } from '../type'
+import { NONE } from '../tree'
+import { Style, Type } from '../type'
 
 const CARET: f32 = 1.5
 // From the caret to the first letter of the placeholder, and from the end of a long line to the edge.
@@ -22,11 +24,16 @@ export function place(mut field: Field, look: Look, w: f32, h: f32, focused: boo
   const width = max(w - left - right - edge * 2, 0)
   const thick = caretWidth(type.scale)
   if (field.multiline) {
+    const moved = field.y - field.box.y
     const y = top + edge
-    field.box = { x: left + edge, y, w: width, h: max(h - y - bottom - edge, 0) }
+    const room = max(h - y - bottom - edge, 0)
+    field.box = { x: left + edge, y, w: width, h: room }
     field.x = field.box.x
-    field.y = y
     field.bar = bar(field, field.caret, thick, mut type)
+    const long = type.room(field.run, width).height
+    let shift = follow(moved, focused ? field.bar.y + field.bar.h : null, long, room)
+    if (focused) shift = max(shift, -field.bar.y)
+    field.y = y + round(shift * type.scale) / type.scale
     field.marks = washes(field, mut type)
   } else {
     // All of the height, for a line taller than its field.
@@ -38,7 +45,7 @@ export function place(mut field: Field, look: Look, w: f32, h: f32, focused: boo
     if (free >= 0) {
       field.x = field.box.x + (look.textAlign == 'right' ? max(free - GAP, 0) : look.textAlign == 'center' ? free / 2 : 0)
     } else {
-      field.x = field.box.x + follow(shift, caret, long, width - GAP)
+      field.x = field.box.x + follow(shift, focused ? caret : null, long, width - GAP)
     }
     field.y = round((h - height) / 2 * type.scale) / type.scale
     field.bar = { x: caret, y: 0, w: thick, h: height }
@@ -53,10 +60,13 @@ export function place(mut field: Field, look: Look, w: f32, h: f32, focused: boo
 }
 
 // How far a line longer than its field is moved: no more than it takes to see the caret, and never past an end.
-function follow(shift: f32, caret: f32, long: f32, room: f32): f32 {
+// `caret` is null in a field without the keyboard: nobody has to see it.
+function follow(shift: f32, caret: f32 | null, long: f32, room: f32): f32 {
   let next = shift
-  if (caret + next > room) next = room - caret
-  if (caret + next < 0) next = -caret
+  if (caret != null) {
+    if (caret + next > room) next = room - caret
+    if (caret + next < 0) next = -caret
+  }
   return max(min(next, 0), min(room - long, 0))
 }
 
@@ -98,17 +108,35 @@ function washes(field: Field, mut type: Type): Mark[] {
     const end = max(type.nearestIn(field.run, width * 2, start.y + h / 2, width), from)
     const breaks = end < field.text.length && field.text.bytes()[end] == 10
     if (to <= end) {
-      const stop = type.spot(field.run, to, width)
-      const here = stop.y == start.y ? stop.x : width
-      marks.push({ x: start.x, y: start.y, w: here - start.x, h })
+      marks.push({ x: start.x, y: start.y, w: type.spot(field.run, to, width).x - start.x, h })
       break
     }
-    // The end of a line that was wrapped is where the next one starts: the letter before it says how far it goes.
-    const last = breaks ? type.spot(field.run, end, width).x + h / 3 : width
-    marks.push({ x: start.x, y: start.y, w: last - start.x, h })
-    from = max(breaks ? end + 1 : end, from + 1)
+    // Where a line was cut the caret does not go behind its last letter: that is on the next line already.
+    const next = breaks ? end + 1 : after(field.text, end)
+    const more = breaks ? h / 3 : type.caret(field.run, next) - type.caret(field.run, end)
+    marks.push({ x: start.x, y: start.y, w: type.spot(field.run, end, width).x + more - start.x, h })
+    from = next
   }
   return marks
+}
+
+test 'several lines are seen where the caret is, and washed as far as they go' {
+  let type = new Type()
+  const style: Style = { size: 14 }
+  let field = Field({ slot: 0, run: NONE, placeholder: NONE, value: '', multiline: true, text: 'one two\nthree', caret: 0, style })
+  const [line, word] = [type.run('one two', style), type.run('two', style)]
+  const { width, height } = type.room(line, f32.MAX)
+  field.run = type.run(field.text, style)
+  place(mut field, {}, width - 4, height * 2, true, mut type)
+  assert field.y == 0 && field.bar.y == 0
+  field.caret = field.text.length
+  place(mut field, {}, width - 4, height * 2, false, mut type)
+  assert field.y == 0
+  place(mut field, {}, width - 4, height * 2, true, mut type)
+  assert field.y == round(-height) && field.bar.y == height * 2
+  const { x, y, w } = field.marks[0]
+  assert field.marks.length == 3 && x == 0 && y == 0 && w < width / 1.5
+  assert abs(field.marks[1].w - type.room(word, f32.MAX).width - height / 3) < 1
 }
 
 test 'a long line moves no more than it must' {
@@ -118,4 +146,5 @@ test 'a long line moves no more than it must' {
   assert follow(-150, 200, 300, 98) == -150
   assert follow(-150, 0, 300, 98) == 0
   assert follow(-202, 210, 210, 98) == -112
+  assert follow(0, null, 300, 98) == 0 && follow(-202, null, 210, 98) == -112
 }
