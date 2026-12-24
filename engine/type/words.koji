@@ -6,10 +6,10 @@ import { Breaks, classOf, letterAt } from './breaks'
 import { Fonts, LETTERS, Letters, Reach, besides, learn } from './font'
 import { BLANK, Inks } from './ink'
 
-// Kept with the byte a glyph stands for: a line may end in front of it, or has to.
+// Kept with the byte a glyph stands for: a line may end in front of it, or it is a line feed.
 export const MAY: u32 = 1 << 31
-export const MUST: u32 = 1 << 30
-export const BYTE: u32 = MUST - 1
+export const FEED: u32 = 1 << 30
+export const BYTE: u32 = FEED - 1
 
 const NEWLINE: u32 = 10
 const SPACE: u32 = 32
@@ -85,9 +85,9 @@ export function setText(text: string, mut cut: Cut, mut fonts: Fonts, mut inks: 
       setPiece(bytes, from, at, mut cut, mut fonts, mut inks, mut line)
       line.widest = max(line.widest, line.pen)
       line.ended += 1
+      line.mark = FEED
       put(mut line, BLANK, at, line.pen)
       line.pen = 0
-      line.mark = MUST
       breaks.start()
       from = at + size
     } else if (isSpace(letter)) {
