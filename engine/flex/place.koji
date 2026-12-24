@@ -29,11 +29,19 @@ export function place(slot: u32, x: f32, y: f32, w: f32, h: f32, firm: bool, mut
   tree.h[slot] = h
   tree.state[slot] = (tree.state[slot] & OTHERS) | (firm ? FIRM : 0)
   if (tree.kind[slot] != 'view') {
-    tree.spills[slot] = tree.kind[slot] == 'text' && tree.most[slot] > w && !looks[tree.look[slot]].truncate && type.least(tree.says[slot]) > w
+    if (tree.kind[slot] == 'text') tree.spills[slot] = sticksOut(slot, w, h, tree, looks[tree.look[slot]], mut type)
     return
   }
   if (tree.first[slot] != NONE) fill(slot, firm, mut tree, looks, mut type, fields)
   measured(slot, mut tree, looks)
+}
+
+// Whether a text has a word that is too long for it, or too many lines.
+function sticksOut(slot: u32, w: f32, h: f32, tree: Tree, look: Look, mut type: Type): bool {
+  const run = tree.says[slot]
+  if (tree.most[slot] > w && !look.truncate && type.least(run) > w) return true
+  const tall = tree.tallAt[slot] == w ? tree.tall[slot] : type.room(run, w).height
+  return tall > h + SAME
 }
 
 type Line = { start: u32, end: u32, size: f32 }

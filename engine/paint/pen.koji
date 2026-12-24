@@ -36,12 +36,13 @@ export class Pen {
   // Counts the times that a layer was written.
   time: u32 = 0
   // Of an element: when it was last written, where in its layer that was, and for how many shapes there is room.
-  // Then the same for what is in front of its children.
+  // The same for what is in front of its children. And whether those were a layer of their own.
   when: u32[]
   shape: u32[]
   room: u32[]
   over: u32[]
   overs: u32[]
+  apart: bool[]
 
   begin(area: Box, tree: Tree) {
     this.start = this.out.length
@@ -55,6 +56,7 @@ export class Pen {
     this.room.resize(most, 0)
     this.over.resize(most, 0)
     this.overs.resize(most, 0)
+    this.apart.resize(most, false)
   }
 
   boxOf(tree: Tree, slot: u32, at: Spot): Box {
@@ -90,7 +92,9 @@ export class Pen {
     }
     this.room[slot] = u32(this.out.length - from)
     if (tree.kind[slot] == 'text') return
-    if (parts(tree, looks, slot)) {
+    const isApart = parts(tree, looks, slot)
+    this.apart[slot] = isApart
+    if (isApart) {
       this.splits.push({ at: u32(this.out.length - this.start), slot, spot: { x: at.x, y: at.y, fade: at.fade * look.opacity, left: at.left, top: at.top } })
     } else {
       this.inside(slot, at, at.fade * look.opacity, tree, looks, mut type)

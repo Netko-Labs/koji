@@ -211,8 +211,9 @@ export class Tree {
     // Unless another has taken the name since.
     const id = this.id[slot]
     if (id != 0 && this.places.get(id) == slot) this.places.delete(id)
-    if (this.hovered == slot) this.hovered = NONE
-    if (this.pressed == slot) this.pressed = NONE
+    // What is around it still has the pointer, until somebody finds out what is there now.
+    if (this.hovered == slot) this.hovered = this.parent[slot]
+    if (this.pressed == slot) this.pressed = this.parent[slot]
     if (this.focused == slot) this.focused = NONE
     if (this.kind[slot] == 'input' && this.says[slot] != NONE) this.left.push(this.says[slot])
     this.says[slot] = NONE

@@ -21,8 +21,6 @@ const INK: f32 = 8
 // With less than this lost between the layers nobody tidies up.
 const LOST: u32 = 8192
 const BARS: u32 = 4
-// A corner that is elsewhere by less was only added up in another order.
-const SAME: f32 = 0.002
 export class Sheets {
   pen: Pen
   layers: Layer[]
@@ -114,7 +112,7 @@ export class Sheets {
     const around = this.around(tree, slot)
     if (this.layers[around].isStale) return
     const isIn = this.pen.when[slot] == this.layers[around].time
-    if (state & MOVED != 0 || state & ORDER != 0 && own == NONE || isIn && parts(tree, looks, slot) != (own != NONE)) {
+    if (state & MOVED != 0 || state & ORDER != 0 && own == NONE || isIn && parts(tree, looks, slot) != this.pen.apart[slot]) {
       this.layers[around].isStale = true
       return
     }
@@ -156,13 +154,12 @@ export class Sheets {
     const dx = spot.left - (isView ? round(tree.scrollX[slot] * scale) : 0)
     const dy = spot.top - (isView ? round(tree.scrollY[slot] * scale) : 0)
     const sight: Box = { left: cut.left - dx, top: cut.top - dy, right: cut.right - dx, bottom: cut.bottom - dy }
-    const [offX, offY] = [spot.x - round(spot.x), spot.y - round(spot.y)]
-    const { isStale, area, offX: wasX, offY: wasY } = this.layers[at]
-    const isOff = abs(offX - wasX) > SAME || abs(offY - wasY) > SAME
-    if (isStale || isOff || !isInput && !holds(area, sight)) {
-      const seen = isStale || isOff ? sight : ahead(area, sight)
-      this.layers[at].offX = offX
-      this.layers[at].offY = offY
+    const { isStale, area, x, y } = this.layers[at]
+    const isMoved = x != spot.x || y != spot.y
+    if (isStale || isMoved || !isInput && !holds(area, sight)) {
+      const seen = isStale || isMoved ? sight : ahead(area, sight)
+      this.layers[at].x = spot.x
+      this.layers[at].y = spot.y
       this.fill(at, spot, seen, tree, looks, mut type, fields)
     }
     let drawn: u32 = 0

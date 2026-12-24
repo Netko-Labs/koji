@@ -20,9 +20,9 @@ export type Layer = {
   splits: Split[] = [],
   // What was written of it: from its corner, in device pixels.
   area: Box,
-  // How far its corner was from a whole pixel.
-  offX: f32 = 0,
-  offY: f32 = 0,
+  // Where its corner was then in the window, with nothing scrolled: sizes are rounded by that.
+  x: f32 = 0,
+  y: f32 = 0,
   // Where its scroll bars are in the GPU's list.
   bars: u32 = NONE,
 }
