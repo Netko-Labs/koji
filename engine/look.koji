@@ -116,6 +116,11 @@ export function finish(mut look: Look) {
   }
 }
 
+// Whether nothing is seen of what is in it and sticks out.
+export function cuts(look: Look): bool {
+  return look.scroll || look.scrollX || look.clip
+}
+
 // Whether two looks take the same room, so that one can take the place of the other where it is.
 export function sameRoom(a: Look, b: Look): bool {
   return a.direction == b.direction && a.gapX == b.gapX && a.gapY == b.gapY && a.inset == b.inset
