@@ -39,6 +39,16 @@ export class Type {
     panic('not written yet')
   }
 
+  // The width of its widest word, in logical pixels: it cannot do with less.
+  least(run: u32): f32 {
+    panic('not written yet')
+  }
+
+  // How far under the top of its box the first line stands, in logical pixels.
+  baseline(run: u32): f32 {
+    panic('not written yet')
+  }
+
   // Adds the shapes of its glyphs to `out`. `x` and `y` are the corner of its box in logical pixels, from the
   // corner of its layer, and `width` is the box's.
   draw(run: u32, x: f32, y: f32, width: f32, align: TextAlign, color: u32, mut out: Shape[]) {
