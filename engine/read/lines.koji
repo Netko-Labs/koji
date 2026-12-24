@@ -46,11 +46,13 @@ test 'patches' {
   assert fields.all[tree.says[tree.at(6)]].text == 'v'
   assert reader.take('{"patch":[{"op":"remove","id":"6"}]}', mut tree, mut type, mut fields)
   assert outline(tree, tree.root) == '1(2 5(4))'
+  assert reader.take('{"patch":[{"op":"set","id":"5","node":{"type":"view","props":{"id":"5","gap":3}}}]}', mut tree, mut type, mut fields)
+  assert outline(tree, tree.root) == '1(2 5(4))' && reader.looks[tree.look[tree.at(5)]].gapX == 3
 }
 
 test 'a patch that makes no sense changes nothing' {
   const good = '{"op":"remove","id":"3"},{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"7"},"children":[]}},{"op":"set","id":"2","node":{"type":"view","props":{"id":"2"},"children":[]}},{"op":"move","id":"4","parent":"5","before":"7"}'
-  for (const bad of ['{"op":"remove","id":"9"}', '{"op":"move","id":"5","parent":"5"}', '{"op":"insert","parent":"4","node":{', '{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"8"},"children":[{"type":"te', '{"op":"set","id":"4","node":{"type":"view","props":{"id":"4"},"children":[]}}', '{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"4"},"children":[]}}', '{"op":"remove","id":"1"}', '']) {
+  for (const bad of ['{"op":"remove","id":"9"}', '{"op":"move","id":"5","parent":"5"}', '{"op":"insert","parent":"4","node":{', '{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"8"},"children":[{"type":"te', '{"op":"set","id":"4","node":{"type":"view","props":{"id":"4"},"children":[]}}', '{"op":"set","id":"4","node":{"type":"text","props":{"id":"4"}}}', '{"op":"insert","parent":"5","node":{"type":"view","props":{"id":"4"},"children":[]}}', '{"op":"remove","id":"1"}', '']) {
     let { reader, tree, type, fields } = shown()
     assert !reader.take(`{"patch":[${good},${bad}`, mut tree, mut type, mut fields)
     assert outline(tree, tree.root) == '1(2(3 4) 5)' && reader.looks[tree.look[tree.at(2)]].scroll && tree.count() == 5
