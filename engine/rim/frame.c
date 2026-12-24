@@ -214,7 +214,7 @@ int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
   const Area whole = {0, 0, (int32_t)width, (int32_t)height};
   bool other = room.width != frame.room.width || room.height != frame.room.height || room.scale != frame.room.scale;
   if (fit(width, height)) return -1;
-  Area damage = other || background != frame.background ? whole : area_common(damage_find(draws, count), whole);
+  Area damage = other || background != frame.background ? whole : area_common(damage_find(shapes_all(), draws, count), whole);
   if (area_empty(damage) && !window.behind) {
     damage_done(draws, count);
     return 0;
@@ -258,7 +258,12 @@ int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
   frame.background = background;
   damage_done(draws, count);
   VkResult shown = present(image, damage);
-  if (shown == VK_ERROR_OUT_OF_DATE_KHR) return 0;
+  if (shown == VK_ERROR_OUT_OF_DATE_KHR) {
+    // Nothing was handed over, and what `frame_starts` asked for needs that. The next frame is a whole one.
+    wl_surface_commit(window.surface);
+    frame.room = (Room){0};
+    return make_images(frame.width, frame.height);
+  }
   TRY(shown);
   return 0;
 }

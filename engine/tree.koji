@@ -73,11 +73,11 @@ export class Tree {
   // Along the line it is in: its size before anybody grows or shrinks, and after.
   base: f32[]
   aim: f32[]
+  // Whether something in it sticks out of it and is not cut off.
+  spills: bool[]
   // ---- kept by paint.koji ----
-  // Its layer, if it has one of its own. Where its shapes begin in the layer it is in, and for how many there is room.
+  // What is in it, if that is a layer of its own.
   layer: u32[]
-  shape: u32[]
-  room: u32[]
   // The innermost element under the pointer, the one that was when the button went down, and the one with the
   // keyboard. What is around the first two is hovered and pressed as well: ask `holds`.
   hovered: u32 = NONE
@@ -237,8 +237,7 @@ export class Tree {
     this.before.resize(most, NONE)
     this.after.resize(most, NONE)
     this.layer.resize(most, NONE)
-    this.shape.resize(most, NONE)
-    this.room.resize(most, NONE)
+    this.spills.resize(most, false)
     this.x.resize(most, 0)
     this.y.resize(most, 0)
     this.w.resize(most, 0)

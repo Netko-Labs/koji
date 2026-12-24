@@ -3,12 +3,26 @@
 
 import { Fields } from './field'
 import { Look } from './look'
-import { Tree } from './tree'
+import { Sheets } from './paint/sheets'
+import { rim_draw, rim_shapes } from './rim'
+import { NONE, Tree } from './tree'
 import { Type } from './type'
 
+const WHITE: u32 = 0xffffffff
+const SOLID: u32 = 0xff000000
+
 export class Painter {
+  sheets: Sheets
+
   // Sends what is new since the last frame and draws one. Clears `tree.state` and `tree.news`.
   draw(mut tree: Tree, looks: Look[], mut type: Type, fields: Fields, width: f32, height: f32) {
-    panic('not written yet')
+    const { scale } = type
+    this.sheets.take(mut tree, looks, mut type, fields, round(width * scale), round(height * scale))
+    for (const { first, from, count } of this.sheets.writes) {
+      rim_shapes(first, this.sheets.pen.out[usize(from):usize(from + count)], usize(count))
+    }
+    const ground = tree.root == NONE ? WHITE : looks[tree.look[tree.root]].background
+    rim_draw(this.sheets.draws, this.sheets.draws.length, ground & SOLID == SOLID ? ground : WHITE)
+    tree.settle()
   }
 }

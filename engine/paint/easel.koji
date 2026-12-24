@@ -1,0 +1,111 @@
+// For tests: a window without a GPU. What is painted is kept as a list, and compared with one painted from nothing.
+
+import { Fields } from '../field'
+import { place } from '../field/place'
+import { arrange } from '../flex'
+import { Look } from '../look'
+import { Reader } from '../read'
+import { Draw, SHADOW, Shape } from '../rim'
+import { NONE, PAINT, Tree } from '../tree'
+import { Type } from '../type'
+import { Sheets } from './sheets'
+
+export class Easel {
+  tree: Tree
+  reader: Reader
+  type: Type
+  fields: Fields
+  sheets: Sheets
+  // The GPU's list.
+  shapes: Shape[]
+  width: f32 = 400
+  height: f32 = 300
+
+  read(line: string) {
+    assert this.reader.take(line, mut this.tree, mut this.type, mut this.fields)
+  }
+
+  frame() {
+    arrange(mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
+    for (const at of 0..this.fields.all.length) {
+      const { slot } = this.fields.all[at]
+      if (slot == NONE) continue
+      const [w, h] = [this.tree.w[slot], this.tree.h[slot]]
+      const isFocused = slot == this.tree.focused
+      place(mut this.fields.all[at], this.reader.looks[this.tree.look[slot]], w, h, isFocused, mut this.type)
+    }
+    paint(mut this.sheets, mut this.shapes, mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
+    this.tree.settle()
+  }
+
+  // How many shapes the last frame sent.
+  sent(): usize {
+    let count: usize = 0
+    for (const write of this.sheets.writes) count += usize(write.count)
+    return count
+  }
+
+  // The pointer goes to an element, as `touch` says it.
+  hover(slot: u32) {
+    const was = this.tree.hovered
+    this.tree.hovered = slot
+    for (const each of [was, slot]) {
+      let at = each
+      while (at != NONE) {
+        if (this.tree.look[at] != NONE) this.tree.mark(at, PAINT)
+        at = this.tree.parent[at]
+      }
+    }
+  }
+
+  // Whether what is seen now is what is seen of the same painted from nothing.
+  isRight(): bool {
+    const [now, anew] = [this.seen(), this.anew()]
+    for (const at of 0..max(now.length, anew.length)) {
+      if (at < min(now.length, anew.length) && now[at] == anew[at]) continue
+      const is = at < now.length ? `${now[at]}` : 'nothing'
+      console.error(`shape ${at} is ${is}, and should be ${at < anew.length ? `${anew[at]}` : 'nothing'}`)
+      return false
+    }
+    return true
+  }
+
+  seen(): Shape[] {
+    return picture(this.sheets.draws, this.shapes)
+  }
+
+  private anew(): Shape[] {
+    const layers = this.tree.layer.clone()
+    for (mut layer of this.tree.layer) layer = NONE
+    let sheets = new Sheets()
+    let shapes: Shape[] = []
+    paint(mut sheets, mut shapes, mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
+    this.tree.layer = layers
+    return picture(sheets.draws, shapes)
+  }
+}
+
+function paint(mut sheets: Sheets, mut shapes: Shape[], mut tree: Tree, looks: Look[], mut type: Type, fields: Fields, width: f32, height: f32) {
+  sheets.take(mut tree, looks, mut type, fields, round(width * type.scale), round(height * type.scale))
+  for (const { first, from, count } of sheets.writes) {
+    const end = usize(first + count)
+    if (shapes.length < end) shapes.resize(end, { x: 0, y: 0, w: 0, h: 0 })
+    for (const at of 0..usize(count)) shapes[usize(first) + at] = sheets.pen.out[usize(from) + at]
+  }
+}
+
+// Every shape that shows, where it is in the window.
+export function picture(draws: Draw[], shapes: Shape[]): Shape[] {
+  let out: Shape[] = []
+  for (const draw of draws) {
+    for (const at of usize(draw.first)..usize(draw.first + draw.count)) {
+      const shape = shapes[at]
+      const [x, y] = [shape.x + draw.dx, shape.y + draw.dy]
+      const more = shape.kind == SHADOW ? ceil(shape.border * 3) : 0
+      const isIn = x + shape.w + more > draw.left && x - more < draw.right && y + shape.h + more > draw.top && y - more < draw.bottom
+      if (shape.w * shape.h == 0 || (shape.fill | (shape.kind == SHADOW ? 0 : shape.edge)) >> 24 == 0 || !isIn) continue
+      out.push({ ...shape, x, y })
+    }
+  }
+  return out
+}
