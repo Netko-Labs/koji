@@ -204,7 +204,8 @@ impl Checker<'_> {
             MatchPattern::Variant(name, fields) => {
                 let Some(Shape::Enum(variants)) = self.shape(&ty, line)? else {
                     let named = ast::Expr { kind: ExprKind::Name(name.clone()), line };
-                    let is_const = self.lookup(name).is_some_and(|key| self.consts.contains_key(&key));
+                    let is_const =
+                        self.lookup(name).is_some_and(|key| self.consts.contains_key(&key));
                     if fields.is_empty() && is_const {
                         return self.fit_literal(&named, of, &ty);
                     }
