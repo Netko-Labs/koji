@@ -22,7 +22,7 @@ export class Engine {
   // Draws, if there is anything new and the display is ready for it.
   frame() {
     if (!this.tree.news) return
-    arrange(mut this.tree, this.reader.looks, mut this.type, this.width, this.height)
+    arrange(mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
     this.painter.draw(mut this.tree, this.reader.looks, mut this.type, this.fields, this.width, this.height)
     if (this.type.crowded()) this.sweep()
   }

@@ -1,0 +1,142 @@
+// How long each thing in a line is: what it asks for, and then its part of what is left over or lacking ("Resolving
+// Flexible Lengths" of CSS flexbox).
+
+import { Fields } from '../field'
+import { Look } from '../look'
+import { NONE, Tree } from '../tree'
+import { Type } from '../type'
+import { contentHeight, contentWidth, heightAt, insetX, insetY, marginX, marginY, saidHeight, saidWidth, truncated, widthIn, within, withinX, withinY } from './sizes'
+
+// Less than this is what adding fractions leaves behind.
+const NOTHING_LEFT: f32 = 0.001
+
+// Puts into `tree.aim` how long those are that are in one line from `start` on, with `inside` for them along it and
+// `across` for them the other way. Gives the first one of the next line. `firm` is whether `inside` is
+// known before they are.
+export function flexed(slot: u32, start: u32, inside: f32, across: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): u32 {
+  const look = looks[tree.look[slot]]
+  const row = look.direction == 'row'
+  const gap = row ? look.gapX : look.gapY
+  const keeps = row ? look.scrollX : look.scroll
+  let [used, grow, shrink, alone] = [f32(0), f32(0), f32(0), true]
+  let child = start
+  while (child != NONE) {
+    const inner = looks[tree.look[child]]
+    if (!inner.absolute) {
+      const base = basis(child, look, row, inside, across, firm, mut tree, looks, mut type, fields)
+      const size = row
+        ? within(base, inner.minWidth, inner.maxWidth, insetX(inner))
+        : within(base, inner.minHeight, inner.maxHeight, insetY(inner))
+      const outer = size + (row ? marginX(inner) : marginY(inner)) + (alone ? 0 : gap)
+      if (look.wrap && !alone && used + outer > inside + NOTHING_LEFT) break
+      tree.base[child] = base
+      tree.aim[child] = size
+      alone = false
+      used += outer
+      grow += growth(inner)
+      shrink += give(child, inner, keeps, tree)
+    }
+    child = tree.after[child]
+  }
+  const free = inside - used
+  const grows = free > 0
+  if (grows ? grow > 0 : shrink > 0 && free < -NOTHING_LEFT) share(slot, start, child, inside, grows, firm, mut tree, looks, mut type, fields)
+  return child
+}
+
+function growth(look: Look): f32 {
+  return look.flex > 0 ? look.flex : look.grow
+}
+
+// Whether it gets shorter where there is too little room. In a view that scrolls along its line, views do not.
+function give(slot: u32, look: Look, keeps: bool, tree: Tree): f32 {
+  if (look.shrink == false) return 0
+  return keeps && tree.kind[slot] == 'view' && look.shrink == null && growth(look) <= 0 ? 0 : 1
+}
+
+function basis(slot: u32, around: Look, row: bool, inside: f32, across: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  if (look.flex > 0 && firm) return row ? insetX(look) : insetY(look)
+  if (row) {
+    const said = look.flex > 0 ? null : saidWidth(look, truncated(slot, look, tree), inside)
+    return said == null ? withinX(contentWidth(slot, false, mut tree, looks, mut type, fields), look) : max(said, insetX(look))
+  }
+  const width = widthIn(slot, around, across, across, mut tree, looks, mut type, fields)
+  const said = look.flex > 0 ? null : saidHeight(look, width, firm ? inside : null)
+  return said == null ? withinY(contentHeight(slot, width, mut tree, looks, mut type, fields), look) : max(said, insetY(look))
+}
+
+// How short it can get: what is in it says so, unless its props do or it cuts that off.
+function floorOf(slot: u32, around: Look, row: bool, inside: f32, across: f32, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields): f32 {
+  const look = looks[tree.look[slot]]
+  const inset = row ? insetX(look) : insetY(look)
+  if (const least = row ? look.minWidth : look.minHeight) return least
+  const cut = truncated(slot, look, tree) || tree.kind[slot] == 'input' && !look.multiline
+  if (growth(look) > 0 || look.clip || cut || (row ? look.scrollX : look.scroll)) return 0
+  if (row) {
+    const said = min(saidWidth(look, false, inside) ?? f32.MAX, look.maxWidth ?? f32.MAX)
+    return max(min(contentWidth(slot, true, mut tree, looks, mut type, fields), said), inset)
+  }
+  const width = widthIn(slot, around, across, across, mut tree, looks, mut type, fields)
+  const said = min(saidHeight(look, width, firm ? inside : null) ?? f32.MAX, look.maxHeight ?? f32.MAX)
+  return max(min(contentHeight(slot, width, mut tree, looks, mut type, fields), said), inset)
+}
+
+type Item = { slot: u32, factor: f32, weight: f32, least: f32, most: f32, held: bool }
+
+function share(slot: u32, start: u32, end: u32, inside: f32, grows: bool, firm: bool, mut tree: Tree, looks: Look[], mut type: Type, fields: Fields) {
+  const look = looks[tree.look[slot]]
+  const row = look.direction == 'row'
+  // Only a column asks, and that has its width by now.
+  const across = tree.w[slot] - insetX(look)
+  const keeps = row ? look.scrollX : look.scroll
+  let items: Item[] = []
+  let room = inside + (row ? look.gapX : look.gapY)
+  let child = start
+  while (child != end) {
+    const inner = looks[tree.look[child]]
+    if (!inner.absolute) {
+      room -= (row ? marginX(inner) + look.gapX : marginY(inner) + look.gapY)
+      const inset = row ? insetX(inner) : insetY(inner)
+      const factor = grows ? growth(inner) : give(child, inner, keeps, tree)
+      const [base, size] = [tree.base[child], tree.aim[child]]
+      const least = grows ? (row ? inner.minWidth : inner.minHeight) ?? 0 : floorOf(child, look, row, inside, across, firm, mut tree, looks, mut type, fields)
+      const most = (row ? inner.maxWidth : inner.maxHeight) ?? f32.MAX
+      items.push({
+        slot: child,
+        factor,
+        weight: grows ? factor : factor * (base - inset),
+        least,
+        most,
+        held: factor == 0 || (grows ? base > size : base < size),
+      })
+    }
+    child = tree.after[child]
+  }
+  let first: f32 | null = null
+  while (true) {
+    let [free, factors, weights] = [room, f32(0), f32(0)]
+    for (const item of items) {
+      free -= item.held ? tree.aim[item.slot] : tree.base[item.slot]
+      if (item.held) continue
+      factors += item.factor
+      weights += item.weight
+    }
+    if (factors == 0) return
+    const all = first ?? free
+    first = all
+    if (factors < 1 && abs(all * factors) < abs(free)) free = all * factors
+    const each = weights > 0 ? free / weights : 0
+    let over: f32 = 0
+    for (const item of items) {
+      if (item.held) continue
+      const size = tree.base[item.slot] + item.weight * each
+      tree.aim[item.slot] = max(min(size, item.most), item.least)
+      over += tree.aim[item.slot] - size
+    }
+    for (mut item of items) {
+      const more = tree.aim[item.slot] - (tree.base[item.slot] + item.weight * each)
+      if (over == 0 || (over > 0 ? more > 0 : more < 0)) item.held = true
+    }
+  }
+}
