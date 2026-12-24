@@ -40,4 +40,23 @@ flowchart LR
 - Colours are `0xAABBGGRR`.
 - Shapes lie in the order they are painted in. A view that scrolls is a layer of its own: a `Draw` with an
   offset and a cut.
+- `flex.koji` does what taffy does in mirin's host, and leaves fractions as they are. `paint.koji` rounds as
+  taffy does: a corner is its parent's and the rounded way to it, a size is between two rounded edges.
+- What is hovered, pressed or typed in is marked with `PAINT` by whoever changes it.
 - Nothing is dropped silently: a prop the engine has no answer to is said once on stderr.
+
+## From lines to shapes
+
+- **read** knows a look by its bytes (`read/heads.koji`): it hashes them in wide steps, and reads the props only the
+  first time. A patch that makes no sense is taken back step by step, and the driver is asked for everything.
+- **flex** measures from the inside out and places from the outside in. An element that is not marked and gets the
+  size it had is left alone, with all that is in it. `flex/mirin.koji` has trees with the places mirin gave them.
+- **paint** has a layer (`paint/sheets.koji`) for the window, for each view that scrolls or cuts something off, and for
+  the inside of each input. Of a layer only what is in sight is written, and more in the direction somebody scrolls
+  in. An element that changed is written where it was if it still fits there (`Pen.again`). Else its layer is
+  written anew. Then the text that grew keeps room for more.
+- `paint/tests.koji` changes random trees and compares each frame with one painted from nothing.
+- `koji run engine/bench.koji` says what each step costs without a GPU, in µs and instructions.
+
+Where it differs from mirin on purpose: a row shrinks to fit as CSS says where taffy lets it stick out (auto margins,
+`absolute`), and gaps count once with flex factors under 1. Known to differ: a column that wraps does not grow with its lines.

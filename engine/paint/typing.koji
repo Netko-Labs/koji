@@ -15,8 +15,13 @@ export function cutOf(field: Field, scale: f32): Box {
   return { left: floor(x * scale), top: floor(y * scale), right: ceil((x + w) * scale), bottom: ceil((y + h) * scale) }
 }
 
+// The text is a box in mirin's host, and its corner a whole pixel.
+function snapped(x: f32, scale: f32): f32 {
+  return round(x * scale) / scale
+}
+
 function bar(field: Field, mark: Mark, color: u32, scale: f32): Shape {
-  const [x, y] = [field.x + mark.x, field.y + mark.y]
+  const [x, y] = [snapped(field.x, scale) + mark.x, snapped(field.y, scale) + mark.y]
   const [left, top] = [round(x * scale), round(y * scale)]
   return { x: left, y: top, w: round((x + mark.w) * scale) - left, h: round((y + mark.h) * scale) - top, fill: color, kind: BOX }
 }
@@ -25,11 +30,12 @@ export function write(field: Field, look: Look, mut type: Type, mut out: Shape[]
   const { scale } = type
   for (const mark of field.marks) out.push(bar(field, mark, look.selectionColor == 0 ? SELECTION : look.selectionColor, scale))
   const width = field.multiline ? field.box.w : f32.MAX
+  const y = snapped(field.y, scale)
   if (field.text != '') {
-    type.draw(field.run, field.x, field.y, width, 'left', look.color, mut out)
+    type.draw(field.run, snapped(field.x, scale), y, width, 'left', look.color, mut out)
   } else {
     const color = look.placeholderColor == 0 ? look.color : look.placeholderColor
-    type.draw(field.placeholder, field.hintX, field.y, width, 'left', color, mut out)
+    type.draw(field.placeholder, snapped(field.hintX, scale), y, width, 'left', color, mut out)
   }
   if (field.lit) out.push({ ...bar(field, field.bar, look.color, scale), w: max(round(field.bar.w * scale), 1) })
 }

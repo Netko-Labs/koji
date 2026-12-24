@@ -6,7 +6,8 @@ import { Shape } from '../rim'
 import { NONE, Tree } from '../tree'
 import { Type } from '../type'
 import { Box, before, behind, blank } from './boxes'
-import { inkOf, faded } from './colors'
+import { faded, inkOf } from './colors'
+import { rules } from './rules'
 
 // Where an element is, in device pixels. `x` and `y` are as the layout has them, from the corner of the window with
 // nothing scrolled. `left` and `top` are whole and from the corner of its layer. `fade` is the opacity of what it is in.
@@ -131,7 +132,9 @@ export class Pen {
     if (run == NONE) return
     const { scale } = this
     const width = (box.right - box.left) / scale
-    type.draw(run, box.left / scale, box.top / scale, width, look.textAlign, faded(inkOf(tree, look, slot), fade), mut this.out)
+    const [x, y, color] = [box.left / scale, box.top / scale, faded(inkOf(tree, look, slot), fade)]
+    type.draw(run, x, y, width, look.textAlign, color, mut this.out)
+    if (look.underline || look.lineThrough) rules(run, x, y, width, look, color, mut type, mut this.out)
   }
 
   // What an element shows itself, in front of its children.
