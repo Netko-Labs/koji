@@ -8,8 +8,9 @@ import { MOVED, NONE, ORDER, PAINT, SIZED, Tree } from '../tree'
 import { Type } from '../type'
 import { bandOf, barIn, drawBar } from './bars'
 import { Box, grown, reachOf } from './boxes'
+import { Room } from './room'
 import { shade } from './colors'
-import { Layer, NOWHERE, ahead, holds, isEmpty, meet, part } from './layer'
+import { Layer, NOWHERE, ahead, holds, isEmpty, isOff, meet, part } from './layer'
 import { Pen, Spot, parts } from './pen'
 import { cutOf, write } from './typing'
 
@@ -18,11 +19,7 @@ export type Write = { first: u32, from: u32, count: u32 }
 
 // What letters may stick out of the box of their text, in logical pixels.
 const INK: f32 = 8
-// With less than this lost between the layers nobody tidies up.
-const LOST: u32 = 8192
 const BARS: u32 = 4
-// A corner that is elsewhere by less was only added up in another order.
-const SAME: f32 = 0.002
 export class Sheets {
   pen: Pen
   layers: Layer[]
@@ -30,9 +27,7 @@ export class Sheets {
   // What the GPU has to hear in this frame.
   writes: Write[]
   draws: Draw[]
-  // The end of what is used of the GPU's list, and how much before that is lost.
-  top: u32 = 0
-  lost: u32 = 0
+  room: Room
   frame: u32 = 0
   era: u32 = 0
   reach: f32 = 0
@@ -46,7 +41,7 @@ export class Sheets {
       this.reach = reachOf(looks)
       this.looks = looks.length
     }
-    if (type.scale != this.pen.scale || type.era != this.era || this.lost > max(this.top / 2, LOST)) this.again()
+    if (type.scale != this.pen.scale || type.era != this.era || this.room.isScattered()) this.again()
     this.pen.scale = type.scale
     this.era = type.era
     this.pen.out.clear()
@@ -76,8 +71,7 @@ export class Sheets {
 
   // Everything is to be written anew, from the start of the list.
   private again() {
-    this.top = 0
-    this.lost = 0
+    this.room.clear()
     for (mut layer of this.layers) {
       layer.isStale = true
       layer.room = 0
@@ -114,7 +108,7 @@ export class Sheets {
     const around = this.around(tree, slot)
     if (this.layers[around].isStale) return
     const isIn = this.pen.when[slot] == this.layers[around].time
-    if (state & MOVED != 0 || state & ORDER != 0 && own == NONE || isIn && parts(tree, looks, slot) != (own != NONE)) {
+    if (state & MOVED != 0 || state & ORDER != 0 && own == NONE || isIn && parts(tree, looks, slot) != this.pen.apart[slot]) {
       this.layers[around].isStale = true
       return
     }
@@ -156,13 +150,12 @@ export class Sheets {
     const dx = spot.left - (isView ? round(tree.scrollX[slot] * scale) : 0)
     const dy = spot.top - (isView ? round(tree.scrollY[slot] * scale) : 0)
     const sight: Box = { left: cut.left - dx, top: cut.top - dy, right: cut.right - dx, bottom: cut.bottom - dy }
-    const [offX, offY] = [spot.x - round(spot.x), spot.y - round(spot.y)]
-    const { isStale, area, offX: wasX, offY: wasY } = this.layers[at]
-    const isOff = abs(offX - wasX) > SAME || abs(offY - wasY) > SAME
-    if (isStale || isOff || !isInput && !holds(area, sight)) {
-      const seen = isStale || isOff ? sight : ahead(area, sight)
-      this.layers[at].offX = offX
-      this.layers[at].offY = offY
+    const { isStale, area, x, y } = this.layers[at]
+    const isMoved = isOff(x, spot.x) || isOff(y, spot.y)
+    if (isStale || isMoved || !isInput && !holds(area, sight)) {
+      const seen = isStale || isMoved ? sight : ahead(area, sight)
+      this.layers[at].x = spot.x
+      this.layers[at].y = spot.y
       this.fill(at, spot, seen, tree, looks, mut type, fields)
     }
     let drawn: u32 = 0
@@ -231,10 +224,10 @@ export class Sheets {
     const count = u32(this.pen.out.length - from)
     const { room, first } = this.layers[at]
     if (count > room) {
-      this.lost += room
-      this.layers[at].room = count + count / 4 + 16
-      this.layers[at].first = this.top
-      this.top += this.layers[at].room
+      const more = count + count / 4 + 16
+      this.room.give(first, room)
+      this.layers[at].room = more
+      this.layers[at].first = this.room.take(more)
     }
     this.layers[at].count = count
     this.layers[at].time = this.pen.time
@@ -250,10 +243,7 @@ export class Sheets {
     if (tree.kind[slot] != 'view') return
     const look = looks[tree.look[slot]]
     if (!look.scroll && !look.scrollX) return
-    if (this.layers[at].bars == NONE) {
-      this.layers[at].bars = this.top
-      this.top += BARS
-    }
+    if (this.layers[at].bars == NONE) this.layers[at].bars = this.room.take(BARS)
     const { scale } = this.pen
     const [x, y] = [box.left + dx, box.top + dy]
     const place: Box = { left: x, top: y, right: box.right + dx, bottom: box.bottom + dy }
@@ -274,10 +264,11 @@ export class Sheets {
   // Layers that were in no part of the frame.
   private drop(mut tree: Tree) {
     for (const at of 1..this.layers.length) {
-      const { slot, frame, room, bars } = this.layers[at]
+      const { slot, frame, first, room, bars } = this.layers[at]
       if (slot == NONE || frame == this.frame) continue
       if (tree.layer[slot] == u32(at)) tree.layer[slot] = NONE
-      this.lost += room + (bars == NONE ? 0 : BARS)
+      this.room.give(first, room)
+      if (bars != NONE) this.room.give(bars, BARS)
       this.layers[at] = { slot: NONE, area: NOWHERE }
       this.spare.push(u32(at))
     }

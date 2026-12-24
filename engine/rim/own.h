@@ -28,6 +28,7 @@ extern struct Window {
   Room told;       // what the app was told last, and draws in
   bool behind;     // no frame has `room` yet
   bool waiting;    // for the display to show the last frame
+  bool lost;       // nothing can be drawn any more
   bool refused;    // `rim_ready` said no, and `rim_wait` is to say when it is yes
 } window;
 

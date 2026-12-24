@@ -31,11 +31,11 @@ typedef struct {
 
 // Opens the window and what draws in it. `title` and `app` end with a 0. The first RIM_SIZE is there to read
 // when this is back. 0, or -1 after saying why on stderr. The GPU is still being made ready then, on the side: if
-// that fails, `rim_draw` is -1. What else a program needs to start, it does before its first shape or letter.
+// that fails, `rim_draw` is -1, and `rim_wait` after it. What else a program needs to start, it does before its first shape or letter.
 int32_t rim_open(const uint8_t *title, const uint8_t *app, uint32_t width, uint32_t height);
 void rim_close(void);
 // Sleeps until the compositor says something, one of `files` has something to read (`ready` says which), a
-// frame may be drawn that `rim_ready` refused, or `millis` are over (-1: never). -1 once the compositor is gone.
+// frame may be drawn that `rim_ready` refused, or `millis` are over (-1: never). -1 once the compositor or the GPU is gone.
 int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t millis);
 // The next thing that happened, if anything did: 1, or 0 for nothing.
 int32_t rim_event(RimEvent *event);

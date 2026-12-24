@@ -198,7 +198,7 @@ static VkResult present(uint32_t image, Area damage) {
   return vkQueuePresentKHR(gpu.queue, &about);
 }
 
-int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
+static int32_t draw_frame(const Draw *draws, size_t count, uint32_t background) {
   if (gpu_opened()) return -1;
   Room room = window.told;
   uint32_t width = device_pixels(room.width, room.scale), height = device_pixels(room.height, room.scale);
@@ -266,4 +266,10 @@ int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
   }
   TRY(shown);
   return 0;
+}
+
+int32_t rim_draw(const Draw *draws, size_t count, uint32_t background) {
+  if (draw_frame(draws, count, background) == 0) return 0;
+  window.lost = true;
+  return -1;
 }

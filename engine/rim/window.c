@@ -249,6 +249,7 @@ void frame_starts(void) {
 int32_t rim_wait(const int32_t *files, uint8_t *ready, size_t count, int32_t millis) {
   // The first is the compositor and the second a paste. `poll` passes over a file of -1.
   struct pollfd all[FILES + 2];
+  if (window.lost) return -1;
   if (count > FILES) return sorry("too many files to wait for");
   for (size_t i = 0; i < count; i++) all[i + 2] = (struct pollfd){.fd = files[i], .events = POLLIN};
   int64_t until = millis < 0 ? INT64_MAX : millis_now() + millis;

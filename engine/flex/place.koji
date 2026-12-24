@@ -2,7 +2,7 @@
 
 import { Fields } from '../field'
 import { Look, cuts } from '../look'
-import { FIRM, INSIDE, MOVED, NEW, NONE, PAINT, SIZED, Tree } from '../tree'
+import { FIRM, INSIDE, MOVED, NEW, NONE, PAINT, SIZED, Tree, UNKNOWN } from '../tree'
 import { Type } from '../type'
 import { aligned, stretches } from './aligns'
 import { float } from './float'
@@ -29,11 +29,19 @@ export function place(slot: u32, x: f32, y: f32, w: f32, h: f32, firm: bool, mut
   tree.h[slot] = h
   tree.state[slot] = (tree.state[slot] & OTHERS) | (firm ? FIRM : 0)
   if (tree.kind[slot] != 'view') {
-    tree.spills[slot] = tree.kind[slot] == 'text' && tree.most[slot] > w && !looks[tree.look[slot]].truncate && type.least(tree.says[slot]) > w
+    if (tree.kind[slot] == 'text') tree.spills[slot] = sticksOut(slot, w, h, tree, looks[tree.look[slot]], mut type)
     return
   }
   if (tree.first[slot] != NONE) fill(slot, firm, mut tree, looks, mut type, fields)
   measured(slot, mut tree, looks)
+}
+
+// Whether a text has a word that is too long for it, or too many lines.
+function sticksOut(slot: u32, w: f32, h: f32, tree: Tree, look: Look, mut type: Type): bool {
+  const run = tree.says[slot]
+  if (tree.most[slot] > w && !look.truncate && type.least(run) > w) return true
+  const tall = tree.tallAt[slot] == w ? tree.tall[slot] : type.room(run, w).height
+  return tall > h + SAME
 }
 
 type Line = { start: u32, end: u32, size: f32 }
@@ -46,9 +54,12 @@ function fill(slot: u32, firm: bool, mut tree: Tree, looks: Look[], mut type: Ty
   const [inside, across] = [row ? wide : high, row ? high : wide]
   let floats = false
   if (!look.wrap) {
-    // Whoever measured a row at this width left the lengths of what is in it.
-    if (!row || tree.tallAt[slot] != tree.w[slot]) flexed(slot, tree.first[slot], inside, across, firm || row, mut tree, looks, mut type, fields)
-    floats = line(slot, tree.first[slot], NONE, 0, across, firm, mut tree, looks, mut type, fields)
+    // Whoever measured it at this width left the lengths of what is in it. Those of a column hold only at that height.
+    const first = tree.first[slot]
+    const isMeasured = tree.tallAt[slot] == tree.w[slot] && (row || tree.aim[first] != UNKNOWN && tree.tall[slot] == tree.h[slot])
+    if (!isMeasured) flexed(slot, first, inside, across, firm || row, mut tree, looks, mut type, fields)
+    floats = line(slot, first, NONE, 0, across, firm, mut tree, looks, mut type, fields)
+    if (!row && !isMeasured) tree.aim[first] = UNKNOWN
   } else {
     let lines: Line[] = []
     let start = tree.first[slot]

@@ -110,3 +110,29 @@ test 'a line feed at the end begins a line' {
   const feed = type.run('\n', { size: 10, lineHeight: 20 })
   assert type.room(feed, 0).height == 40
 }
+
+test 'an atlas that is full begins anew, and says so' {
+  let type = new Type()
+  let shapes: Shape[] = []
+  for (const size of 300..312) {
+    const run = type.run('abcdefghijkl', { size: f32(size) })
+    type.draw(run, 0, 0, 9000, 'left', 0xff000000, mut shapes)
+  }
+  assert type.era > 0
+  for (const shape of shapes) assert f32(shape.u) + shape.w <= 2048 && f32(shape.v) + shape.h <= 2048
+  const small = type.run('m', { size: 20 })
+  shapes.clear()
+  type.draw(small, 0, 0, 100, 'left', 0xff000000, mut shapes)
+  const era = type.era
+  type.draw(small, 0, 0, 100, 'left', 0xff000000, mut shapes)
+  assert type.era == era && shapes[0] == shapes[1]
+}
+
+test 'a letter larger than the atlas does no harm' {
+  let type = new Type()
+  let shapes: Shape[] = []
+  const run = type.run('W—', { size: 4000 })
+  type.draw(run, 0, 0, 9000, 'left', 0xff000000, mut shapes)
+  assert shapes.isEmpty()
+  assert type.room(run, f32.MAX).width > 2048
+}

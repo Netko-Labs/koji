@@ -28,9 +28,6 @@ export class Touch {
   pressY: f32 = 0
   // Who was told that the pointer came.
   hovering: u32[]
-  // Kept from `spilling` until something moves.
-  spills: bool[]
-  stale: bool = true
   // What the driver was told of who has the keyboard: whether that is a field.
   typing: bool = false
   // When the caret was last moved.

@@ -5,7 +5,8 @@ import { wall } from './bench/wall'
 import { Fields } from './field'
 import { arrange } from './flex'
 import { Reader } from './read'
-import { Tree } from './tree'
+import { Sheets } from './paint/sheets'
+import { NONE, PAINT, Tree } from './tree'
 import { Type } from './type'
 import { env } from 'std/env'
 import { readText } from 'std/fs'
@@ -13,7 +14,7 @@ import { now } from 'std/time'
 
 extern function bench_count(): i64
 
-type Cost = { name: string, best: f64, count: i64, runs: usize }
+type Cost = { name: string, best: f64, count: i64, sum: i64, runs: usize }
 
 class Bench {
   costs: Cost[]
@@ -32,36 +33,80 @@ class Bench {
       if (cost.name != name) continue
       cost.best = min(cost.best, took)
       cost.count = min(cost.count, count)
+      cost.sum += count
       cost.runs += 1
       return
     }
-    this.costs.push({ name: name.clone(), best: took, count, runs: 1 })
+    this.costs.push({ name: name.clone(), best: took, count, sum: count, runs: 1 })
   }
 
   say() {
-    for (const { name, best, count, runs } of this.costs) console.log(`${name}: ${round(best * 1000)} us, ${count / 1000}k instructions, best of ${runs}`)
+    for (const { name, best, count, sum, runs } of this.costs) console.log(`${name}: ${round(best * 1000)} us, ${count / 1000}k instructions, best of ${runs}, ${sum / i64(runs) / 1000}k on average`)
+  }
+}
+
+// A window without a GPU, and what each step in it costs.
+class Desk {
+  bench: Bench
+  reader: Reader
+  tree: Tree
+  type: Type
+  fields: Fields
+  sheets: Sheets
+
+  read(line: string, name: string) {
+    this.bench.start()
+    const well = this.reader.take(line, mut this.tree, mut this.type, mut this.fields)
+    this.bench.stop(`${name}: read ${line.length} bytes`)
+    if (!well) console.log(`refused ${name}`)
+  }
+
+  frame(name: string, width: f32 = 1280) {
+    this.bench.start()
+    arrange(mut this.tree, this.reader.looks, mut this.type, this.fields, width, 800)
+    this.bench.stop(`${name}: arrange`)
+    this.bench.start()
+    this.sheets.take(mut this.tree, this.reader.looks, mut this.type, this.fields, width, 800)
+    this.bench.stop(`${name}: paint`)
+    this.tree.settle()
+  }
+
+  hover(id: u32) {
+    const slot = this.tree.at(id)
+    if (this.tree.hovered != NONE) this.tree.mark(this.tree.hovered, PAINT)
+    this.tree.hovered = slot
+    this.tree.mark(slot, PAINT)
   }
 }
 
 function main() {
-  let bench = new Bench()
-  let lines = [wall(100, 25), wall(100, 25, 1)]
-  if (const path = env('SENT')) {
-    const sent = readText(path) ?? ''
-    for (const line of sent.split('\n')) if (line.length > 0) lines.push(line.clone())
+  let desk = new Desk()
+  const walls = [wall(100, 25), wall(100, 25, 1)]
+  for (const turn of 0..20) {
+    desk.read(walls[turn % 2], 'new tree')
+    desk.frame('new tree')
+    const word = `{"patch":[{"op":"set","id":"14","node":{"type":"text","props":{"size":11,"lineHeight":15,"id":"14","color":"#a1a1aa"},"children":["${turn}"]}}]}`
+    desk.read(word, 'one text')
+    desk.frame('one text')
+    for (const at of 0..5) {
+      desk.hover(u32(10 + (turn * 5 + at) * 5))
+      desk.frame('one hover')
+    }
+    const view = desk.tree.at(3)
+    for (const at of 1..40) {
+      desk.tree.scrollY[view] = f32(at) * 40
+      desk.tree.news = true
+      desk.frame('one step of a scroll')
+    }
+    desk.frame('another width', 1200)
   }
-  let [reader, tree, type, fields] = [new Reader(), new Tree(), new Type(), new Fields()]
-  for (const round of 0..20) {
-    for (const [at, line] of lines.entries()) {
-      bench.start()
-      const well = reader.take(line, mut tree, mut type, mut fields)
-      bench.stop(`read ${at} (${line.length} bytes)`)
-      if (!well) console.log(`refused ${at}`)
-      bench.start()
-      arrange(mut tree, reader.looks, mut type, fields, 1280, 800)
-      bench.stop(`  arrange ${at}`)
-      tree.settle()
+  let sent: string[] = []
+  if (const path = env('SENT')) sent = [line.clone() for line of (readText(path) ?? '').split('\n') if line.length > 0]
+  for (const _ of 0..20) {
+    for (const [at, line] of sent.entries()) {
+      desk.read(line, `sent ${at}`)
+      desk.frame(`sent ${at}`)
     }
   }
-  bench.say()
+  desk.bench.say()
 }

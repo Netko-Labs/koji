@@ -1,0 +1,30 @@
+// Lines under words and through them.
+
+import { Look } from '../look'
+import { BOX, Shape } from '../rim'
+import { Type } from '../type'
+import { aside } from '../type/wrap'
+import { stroke } from './boxes'
+
+// How far under the letters' feet a line is, as a part of how far letters reach down.
+const UNDER: f32 = 0.618
+
+// For a run that `type` has just drawn with its corner at (`x`, `y`), in a box `width` wide. Logical pixels.
+export function rules(run: u32, x: f32, y: f32, width: f32, look: Look, color: u32, mut type: Type, mut out: Shape[]) {
+  const { style, width: wide, last, lines, base } = type.runs.all[run]
+  const { cut, line } = type.sets[style]
+  const { rise, fall } = type.fonts.reach(cut.font)
+  const under = look.underline ? base + fall * cut.size * UNDER : null
+  const through = look.lineThrough ? (rise * cut.size / 2 + base) / 2 : null
+  const isOne = wide <= width && lines == 1 || look.truncate
+  const count = isOne ? 1 : type.rows.length
+  for (const i of 0..count) {
+    const long = isOne ? min(last, width) : type.rows[i].end - type.rows[i].start
+    const left = round((x + aside(look.textAlign, width, long)) * type.scale)
+    for (const down of [under, through]) {
+      if (down == null || long <= 0) continue
+      const top = round((y + line * f32(i) + down) * type.scale)
+      out.push({ x: left, y: top, w: round(long * type.scale), h: stroke(1, type.scale), fill: color, kind: BOX })
+    }
+  }
+}

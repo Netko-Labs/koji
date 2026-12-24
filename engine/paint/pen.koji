@@ -6,7 +6,8 @@ import { Shape } from '../rim'
 import { NONE, Tree } from '../tree'
 import { Type } from '../type'
 import { Box, before, behind, blank } from './boxes'
-import { inkOf, faded } from './colors'
+import { faded, inkOf } from './colors'
+import { rules } from './rules'
 
 // Where an element is, in device pixels. `x` and `y` are as the layout has them, from the corner of the window with
 // nothing scrolled. `left` and `top` are whole and from the corner of its layer. `fade` is the opacity of what it is in.
@@ -17,6 +18,11 @@ export type Split = { at: u32, slot: u32, spot: Spot }
 
 // Room for a text that had to grow once, so that it need not move others every time.
 const SLACK: usize = 8
+
+// The nearest whole number. A half goes up, and so does what may only have been added up to a bit less than one.
+function whole(x: f32): f32 {
+  return floor(x + 0.504)
+}
 
 // Whether what is in it is moved or cut on its own.
 export function parts(tree: Tree, looks: Look[], slot: u32): bool {
@@ -36,12 +42,13 @@ export class Pen {
   // Counts the times that a layer was written.
   time: u32 = 0
   // Of an element: when it was last written, where in its layer that was, and for how many shapes there is room.
-  // Then the same for what is in front of its children.
+  // The same for what is in front of its children. And whether those were a layer of their own.
   when: u32[]
   shape: u32[]
   room: u32[]
   over: u32[]
   overs: u32[]
+  apart: bool[]
 
   begin(area: Box, tree: Tree) {
     this.start = this.out.length
@@ -55,12 +62,13 @@ export class Pen {
     this.room.resize(most, 0)
     this.over.resize(most, 0)
     this.overs.resize(most, 0)
+    this.apart.resize(most, false)
   }
 
   boxOf(tree: Tree, slot: u32, at: Spot): Box {
     const [w, h] = [tree.w[slot] * this.scale, tree.h[slot] * this.scale]
-    const right = at.left + round(at.x + w) - round(at.x)
-    const bottom = at.top + round(at.y + h) - round(at.y)
+    const right = at.left + whole(at.x + w) - whole(at.x)
+    const bottom = at.top + whole(at.y + h) - whole(at.y)
     return { left: at.left, top: at.top, right, bottom }
   }
 
@@ -90,7 +98,9 @@ export class Pen {
     }
     this.room[slot] = u32(this.out.length - from)
     if (tree.kind[slot] == 'text') return
-    if (parts(tree, looks, slot)) {
+    const isApart = parts(tree, looks, slot)
+    this.apart[slot] = isApart
+    if (isApart) {
       this.splits.push({ at: u32(this.out.length - this.start), slot, spot: { x: at.x, y: at.y, fade: at.fade * look.opacity, left: at.left, top: at.top } })
     } else {
       this.inside(slot, at, at.fade * look.opacity, tree, looks, mut type)
@@ -122,7 +132,9 @@ export class Pen {
     if (run == NONE) return
     const { scale } = this
     const width = (box.right - box.left) / scale
-    type.draw(run, box.left / scale, box.top / scale, width, look.textAlign, faded(inkOf(tree, look, slot), fade), mut this.out)
+    const [x, y, color] = [box.left / scale, box.top / scale, faded(inkOf(tree, look, slot), fade)]
+    type.draw(run, x, y, width, look.textAlign, color, mut this.out)
+    if (look.underline || look.lineThrough) rules(run, x, y, width, look, color, mut type, mut this.out)
   }
 
   // What an element shows itself, in front of its children.

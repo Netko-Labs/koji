@@ -104,6 +104,15 @@ static const struct wl_pointer_listener pointer_listener = {
 
 // ---- the seat ----
 
+static void pointer_close(void) {
+  if (pointer.looks) wp_cursor_shape_device_v1_destroy(pointer.looks);
+  if (pointer.it) wl_pointer_release(pointer.it);
+  uint32_t shape = pointer.shape;
+  memset(&pointer, 0, sizeof pointer);
+  pointer.shape = shape;
+}
+
+// Also says when the last mouse was pulled out, and one that is put in later is to be asked for anew.
 static void on_seat(void *data, struct wl_seat *seat, uint32_t has) {
   (void)data;
   if (has & WL_SEAT_CAPABILITY_POINTER && !pointer.it) {
@@ -111,7 +120,9 @@ static void on_seat(void *data, struct wl_seat *seat, uint32_t has) {
     wl_pointer_add_listener(pointer.it, &pointer_listener, NULL);
     if (window.shapes) pointer.looks = wp_cursor_shape_manager_v1_get_pointer(window.shapes, pointer.it);
   }
+  if (!(has & WL_SEAT_CAPABILITY_POINTER)) pointer_close();
   if (has & WL_SEAT_CAPABILITY_KEYBOARD) keyboard_open(seat);
+  else keyboard_close();
 }
 static void on_seat_name(void *data, struct wl_seat *seat, const char *name) { (void)data, (void)seat, (void)name; }
 static const struct wl_seat_listener seat_listener = {.capabilities = on_seat, .name = on_seat_name};
@@ -121,8 +132,6 @@ void input_open(void) {
 }
 
 void input_close(void) {
-  if (pointer.looks) wp_cursor_shape_device_v1_destroy(pointer.looks);
-  if (pointer.it) wl_pointer_release(pointer.it);
-  memset(&pointer, 0, sizeof pointer);
+  pointer_close();
   keyboard_close();
 }

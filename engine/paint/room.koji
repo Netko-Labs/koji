@@ -1,0 +1,52 @@
+// Which parts of the GPU's list are in use.
+
+type Gap = { first: u32, count: u32 }
+
+// With less than this lost nobody tidies up.
+const LOST: u32 = 65536
+
+export class Room {
+  // Nothing is used from here on.
+  top: u32 = 0
+  // What was given back before that, and how much it is together.
+  gaps: Gap[]
+  lost: u32 = 0
+
+  // The start of `count` places in a row.
+  take(count: u32): u32 {
+    for (const at of 0..this.gaps.length) {
+      const { first, count: free } = this.gaps[at]
+      if (free < count) continue
+      this.lost -= count
+      if (free == count) this.gaps.remove(at) else this.gaps[at] = { first: first + count, count: free - count }
+      return first
+    }
+    this.top += count
+    return this.top - count
+  }
+
+  give(first: u32, count: u32) {
+    if (count == 0) return
+    this.gaps.push({ first, count })
+    this.lost += count
+  }
+
+  // Whether so much lies in gaps that all should be put in order again.
+  isScattered(): bool {
+    return this.lost > max(this.top / 4 * 3, LOST)
+  }
+
+  clear() {
+    this.top = 0
+    this.lost = 0
+    this.gaps.clear()
+  }
+}
+
+test 'what was given back is used again' {
+  let room = new Room()
+  assert [room.take(10), room.take(20), room.take(5)] == [0, 10, 30]
+  room.give(10, 20)
+  assert room.take(25) == 35 && room.take(15) == 10 && room.take(5) == 25 && room.take(1) == 60
+  assert room.lost == 0 && room.top == 61
+}

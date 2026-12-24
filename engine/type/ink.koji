@@ -69,11 +69,11 @@ export class Inks {
     let about: Raster = {}
     const room = this.coverage.length
     const bytes = type_raster(font, glyph, size * scale, u32(at % 4), mut about, mut this.coverage, room)
-    if (bytes == 0) {
+    const { left, top, w, h } = about
+    if (bytes == 0 || max(w, h) > ATLAS) {
       this.tiles[at] = {}
       return
     }
-    const { left, top, w, h } = about
     const [u, v] = this.room(w, h)
     rim_glyph(u, v, w, h, this.coverage)
     this.tiles[at] = {
