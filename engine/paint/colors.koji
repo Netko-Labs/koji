@@ -1,0 +1,66 @@
+// Which colours an element has now: under the pointer, pressed, with the keyboard, and seen through.
+
+import { Look } from '../look'
+import { NONE, PAINT, Tree } from '../tree'
+
+export function faded(color: u32, opacity: f32): u32 {
+  if (opacity >= 1) return color
+  return color & 0xffffff | u32(round(f32(color >> 24) * max(opacity, 0))) << 24
+}
+
+function isHovered(tree: Tree, slot: u32): bool {
+  return tree.hovered != NONE && tree.holds(slot, tree.hovered)
+}
+
+function isPressed(tree: Tree, slot: u32): bool {
+  return tree.pressed != NONE && tree.holds(slot, tree.pressed)
+}
+
+export function fillOf(tree: Tree, look: Look, slot: u32): u32 {
+  const { background, hoverBackground, pressedBackground } = look
+  if (pressedBackground != 0 && isPressed(tree, slot)) return pressedBackground
+  return hoverBackground != 0 && isHovered(tree, slot) ? hoverBackground : background
+}
+
+export function edgeOf(tree: Tree, look: Look, slot: u32): u32 {
+  const { borderColor, hoverBorderColor, pressedBorderColor, focusBorderColor } = look
+  if (focusBorderColor != 0 && tree.kind[slot] == 'input' && tree.focused == slot) return focusBorderColor
+  if (pressedBorderColor != 0 && isPressed(tree, slot)) return pressedBorderColor
+  return hoverBorderColor != 0 && isHovered(tree, slot) ? hoverBorderColor : borderColor
+}
+
+// Words change with the view they are in.
+export function inkOf(tree: Tree, look: Look, slot: u32): u32 {
+  const around = tree.parent[slot]
+  return look.hoverColor != 0 && isHovered(tree, around == NONE ? slot : around) ? look.hoverColor : look.color
+}
+
+// Marks the words that change with a view they are in, for those views that `from` is in and `to` is not.
+export function shade(mut tree: Tree, looks: Look[], from: u32, to: u32) {
+  let at = from
+  while (at != NONE && !tree.holds(at, to)) {
+    let child = tree.first[at]
+    while (child != NONE) {
+      if (tree.kind[child] == 'text' && looks[tree.look[child]].hoverColor != 0) tree.mark(child, PAINT)
+      child = tree.after[child]
+    }
+    at = tree.parent[at]
+  }
+}
+
+test 'colours follow the pointer, and what is pressed wins' {
+  const look = Look({ background: 1, hoverBackground: 2, pressedBackground: 3, borderColor: 4, hoverBorderColor: 5 })
+  const words = Look({ color: 6, hoverColor: 7 })
+  let tree = new Tree()
+  const root = tree.add('view', 1, 0, NONE)
+  const text = tree.add('text', 2, 0, root)
+  assert fillOf(tree, look, root) == 1 && edgeOf(tree, look, root) == 4 && inkOf(tree, words, text) == 6
+  tree.hovered = text
+  assert fillOf(tree, look, root) == 2 && edgeOf(tree, look, root) == 5 && inkOf(tree, words, text) == 7
+  tree.pressed = root
+  assert fillOf(tree, look, root) == 3 && fillOf(tree, look, text) == 2
+}
+
+test 'half seen is half the alpha' {
+  assert faded(0xff102030, 0.5) == 0x80102030 && faded(0x80ffffff, 1) == 0x80ffffff && faded(0xffffffff, 0) == 0x00ffffff
+}

@@ -1,0 +1,148 @@
+// Turns elements into shapes, in the order they are drawn, and remembers which ones are whose.
+
+import { Look, cuts } from '../look'
+import { Fields } from '../field'
+import { Shape } from '../rim'
+import { NONE, Tree } from '../tree'
+import { Type } from '../type'
+import { Box, before, behind, blank } from './boxes'
+import { inkOf, faded } from './colors'
+
+// Where an element is, in device pixels. `x` and `y` are as the layout has them, from the corner of the window with
+// nothing scrolled. `left` and `top` are whole and from the corner of its layer. `fade` is the opacity of what it is in.
+export type Spot = { x: f32 = 0, y: f32 = 0, left: f32 = 0, top: f32 = 0, fade: f32 = 1 }
+
+// What is in `slot` is a layer of its own, and drawn before the shape `at` of the layer around it.
+export type Split = { at: u32, slot: u32, spot: Spot }
+
+// Room for a text that had to grow once, so that it need not move others every time.
+const SLACK: usize = 8
+
+// Whether what is in it is moved or cut on its own.
+export function parts(tree: Tree, looks: Look[], slot: u32): bool {
+  const look = looks[tree.look[slot]]
+  return tree.kind[slot] == 'input' || look.scroll || look.scrollX || look.clip && tree.spills[slot]
+}
+
+export class Pen {
+  scale: f32 = 1
+  // What is written in this frame, one layer after the other.
+  out: Shape[]
+  // Where the layer begins that is being written, and what is in it.
+  start: usize = 0
+  splits: Split[]
+  // Nothing outside of this is written, in device pixels from the corner of the layer.
+  area: Box = { left: 0, top: 0, right: 0, bottom: 0 }
+  // Counts the times that a layer was written.
+  time: u32 = 0
+  // Of an element: when it was last written, where in its layer that was, and for how many shapes there is room.
+  // Then the same for what is in front of its children.
+  when: u32[]
+  shape: u32[]
+  room: u32[]
+  over: u32[]
+  overs: u32[]
+
+  begin(area: Box, tree: Tree) {
+    this.start = this.out.length
+    this.splits.clear()
+    this.area = area
+    this.time += 1
+    const most = tree.kind.length
+    if (this.when.length >= most) return
+    this.when.resize(most, 0)
+    this.shape.resize(most, 0)
+    this.room.resize(most, 0)
+    this.over.resize(most, 0)
+    this.overs.resize(most, 0)
+  }
+
+  boxOf(tree: Tree, slot: u32, at: Spot): Box {
+    const [w, h] = [tree.w[slot] * this.scale, tree.h[slot] * this.scale]
+    const right = at.left + round(at.x + w) - round(at.x)
+    const bottom = at.top + round(at.y + h) - round(at.y)
+    return { left: at.left, top: at.top, right, bottom }
+  }
+
+  // Where a child is, if what it is in is at `at`.
+  into(tree: Tree, child: u32, at: Spot, fade: f32): Spot {
+    const [x, y] = [tree.x[child] * this.scale, tree.y[child] * this.scale]
+    return { x: at.x + x, y: at.y + y, left: at.left + round(x), top: at.top + round(y), fade }
+  }
+
+  // Whether nothing of a box can be in the area.
+  isAway(box: Box): bool {
+    const { left, top, right, bottom } = this.area
+    return box.bottom <= top || box.top >= bottom || box.right <= left || box.left >= right
+  }
+
+  // An element and all that is in it.
+  write(slot: u32, at: Spot, tree: Tree, looks: Look[], mut type: Type) {
+    const box = this.boxOf(tree, slot, at)
+    const look = looks[tree.look[slot]]
+    if (this.isAway(box) && (!tree.spills[slot] || cuts(look))) return
+    const from = this.out.length
+    this.when[slot] = this.time
+    this.shape[slot] = u32(from - this.start)
+    this.own(slot, at, box, tree, looks, mut type)
+    if (tree.kind[slot] == 'text') {
+      while (this.out.length - from < usize(this.room[slot])) this.out.push(blank(box))
+    }
+    this.room[slot] = u32(this.out.length - from)
+    if (tree.kind[slot] == 'text') return
+    if (parts(tree, looks, slot)) {
+      this.splits.push({ at: u32(this.out.length - this.start), slot, spot: { x: at.x, y: at.y, fade: at.fade * look.opacity, left: at.left, top: at.top } })
+    } else {
+      this.inside(slot, at, at.fade * look.opacity, tree, looks, mut type)
+    }
+    const front = this.out.length
+    this.over[slot] = u32(front - this.start)
+    before(tree, looks, slot, box, at.fade * look.opacity, this.scale, mut this.out)
+    this.overs[slot] = u32(this.out.length - front)
+  }
+
+  // All that is in an element.
+  inside(slot: u32, at: Spot, fade: f32, tree: Tree, looks: Look[], mut type: Type) {
+    let child = tree.first[slot]
+    while (child != NONE) {
+      this.write(child, this.into(tree, child, at, fade), tree, looks, mut type)
+      child = tree.after[child]
+    }
+  }
+
+  // What an element shows itself, behind its children.
+  own(slot: u32, at: Spot, box: Box, tree: Tree, looks: Look[], mut type: Type) {
+    const look = looks[tree.look[slot]]
+    const fade = at.fade * look.opacity
+    if (tree.kind[slot] != 'text') {
+      behind(tree, look, slot, box, fade, this.scale, mut this.out)
+      return
+    }
+    const run = tree.says[slot]
+    if (run == NONE) return
+    const { scale } = this
+    const width = (box.right - box.left) / scale
+    type.draw(run, box.left / scale, box.top / scale, width, look.textAlign, faded(inkOf(tree, look, slot), fade), mut this.out)
+  }
+
+  // What an element shows itself, in front of its children.
+  front(slot: u32, at: Spot, tree: Tree, looks: Look[]) {
+    before(tree, looks, slot, this.boxOf(tree, slot, at), at.fade * looks[tree.look[slot]].opacity, this.scale, mut this.out)
+  }
+
+  // Writes the shapes of one element anew, at the end of `out`. False if they do not go where they were.
+  again(slot: u32, at: Spot, tree: Tree, looks: Look[], mut type: Type): bool {
+    const box = this.boxOf(tree, slot, at)
+    const from = this.out.length
+    this.own(slot, at, box, tree, looks, mut type)
+    const count = this.out.length - from
+    const room = usize(this.room[slot])
+    if (tree.kind[slot] != 'text') return count == room
+    if (count > room) {
+      this.room[slot] = u32(count + SLACK)
+      return false
+    }
+    for (const _ of count..room) this.out.push(blank(box))
+    return true
+  }
+}

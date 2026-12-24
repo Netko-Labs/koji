@@ -1,7 +1,7 @@
 // Where everything goes in a view whose size is known.
 
 import { Fields } from '../field'
-import { Look } from '../look'
+import { Look, cuts } from '../look'
 import { FIRM, INSIDE, MOVED, NEW, NONE, PAINT, SIZED, Tree } from '../tree'
 import { Type } from '../type'
 import { aligned, stretches } from './aligns'
@@ -9,6 +9,8 @@ import { float } from './float'
 import { flexed } from './lengths'
 import { contentHeight, fitted, insetX, insetY, lineHeight, marginX, marginY, saidHeight, saidWidth, widthIn, withinX, withinY } from './sizes'
 
+// What fits but for a rounding.
+const SAME: f32 = 0.01
 const OTHERS: u8 = 255 - SIZED - INSIDE - FIRM - NEW
 
 // `firm` is whether its height is known without looking at what is in it.
@@ -26,7 +28,10 @@ export function place(slot: u32, x: f32, y: f32, w: f32, h: f32, firm: bool, mut
   tree.w[slot] = w
   tree.h[slot] = h
   tree.state[slot] = (tree.state[slot] & OTHERS) | (firm ? FIRM : 0)
-  if (tree.kind[slot] != 'view') return
+  if (tree.kind[slot] != 'view') {
+    tree.spills[slot] = tree.kind[slot] == 'text' && tree.most[slot] > w && !looks[tree.look[slot]].truncate && type.least(tree.says[slot]) > w
+    return
+  }
   if (tree.first[slot] != NONE) fill(slot, firm, mut tree, looks, mut type, fields)
   measured(slot, mut tree, looks)
 }
@@ -186,18 +191,26 @@ function placedBaseline(slot: u32, tree: Tree, looks: Look[], type: Type): f32 {
   return child == NONE ? tree.h[slot] : tree.y[child] + placedBaseline(child, tree, looks, type)
 }
 
-// How large what is in a view that cuts it off is, with the view's own edges. It cannot stay scrolled past that.
+// How large what is in it is, with the view's own edges, and whether it sticks out. It cannot stay scrolled past that.
 function measured(slot: u32, mut tree: Tree, looks: Look[]) {
-  const { scroll, scrollX, clip, padding, border } = looks[tree.look[slot]]
-  if (!scroll && !scrollX && !clip) return
-  let [width, height] = [f32(0), f32(0)]
+  const { padding, border, scroll, scrollX, clip } = looks[tree.look[slot]]
+  let [least, width, height, spills] = [f32(0), f32(0), f32(0), false]
   let child = tree.first[slot]
   while (child != NONE) {
     const { margin } = looks[tree.look[child]]
-    width = max(width, tree.x[child] + tree.w[child] + margin.right)
-    height = max(height, tree.y[child] + tree.h[child] + margin.bottom)
+    const [x, y] = [tree.x[child], tree.y[child]]
+    least = min(least, min(x, y))
+    width = max(width, x + tree.w[child] + margin.right)
+    height = max(height, y + tree.h[child] + margin.bottom)
+    if (tree.spills[child] && !cuts(looks[tree.look[child]])) spills = true
     child = tree.after[child]
   }
+  spills = spills || least < -SAME || width > tree.w[slot] + SAME || height > tree.h[slot] + SAME
+  if (spills != tree.spills[slot]) {
+    tree.spills[slot] = spills
+    tree.mark(slot, PAINT)
+  }
+  if (!scroll && !scrollX && !clip) return
   tree.insideW[slot] = width + padding.right + border.right
   tree.insideH[slot] = height + padding.bottom + border.bottom
   tree.scrollX[slot] = clamp(tree.scrollX[slot], 0, max(tree.insideW[slot] - tree.w[slot], 0))
