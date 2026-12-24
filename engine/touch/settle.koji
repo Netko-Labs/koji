@@ -1,0 +1,121 @@
+// What follows once everything has its place: fields, the caret, the pointer over something else, and what
+// the driver hears of it.
+
+import { Engine } from '../engine'
+import { place } from '../field/place'
+import { NONE, PAINT } from '../tree'
+import { focus, tellTyping } from './focus'
+import { about, point } from './point'
+import { dimBars } from './bars'
+
+// Milliseconds: steady after it moved, then on and off, and steady again when nobody has typed in a while.
+const STEADY: f64 = 500
+const PERIOD: f64 = 1250
+const OFF_AT: f64 = 625
+const ON_AT: f64 = 1125
+const RESTS: f64 = 10000
+
+// Whether the caret shows `past` milliseconds after it moved, and for how much longer that is so.
+function blink(past: f64): [bool, f64] {
+  if (past < STEADY) return [true, STEADY + OFF_AT - past]
+  const cycle = floor((past - STEADY) / PERIOD)
+  const start = STEADY + cycle * PERIOD
+  if (start >= RESTS) return [true, Infinity]
+  const within = past - start
+  if (within < OFF_AT) return [true, OFF_AT - within]
+  if (within < ON_AT) return [false, ON_AT - within]
+  return [true, start + PERIOD + OFF_AT - past]
+}
+
+// What time alone does: the caret, and bars that go. When it does the next thing, or Infinity.
+export function tick(mut engine: Engine, now: f64): f64 {
+  let due = dimBars(mut engine, now)
+  const slot = engine.tree.focused
+  if (slot == NONE || engine.tree.kind[slot] != 'input') return due
+  const says = engine.tree.says[slot]
+  const { caret, anchor, lit, readOnly } = engine.fields.all[says]
+  let shows = false
+  if (engine.touch.active && caret == anchor) {
+    const [on, left] = blink(now - engine.touch.since)
+    shows = on
+    due = min(due, now + left)
+  }
+  if (shows != lit) {
+    engine.fields.all[says].lit = shows
+    engine.tree.mark(slot, PAINT)
+  }
+  return due
+}
+
+// After a line of the driver's: fields that left, one that wants the keyboard, and typing done again.
+export function heard(mut engine: Engine, now: f64) {
+  while (const field = engine.tree.left.pop()) engine.fields.drop(field)
+  const wants = engine.fields.wants
+  if (wants != NONE) focus(mut engine, wants, engine.touch.keyed, now)
+  engine.fields.wants = NONE
+  tellChanges(mut engine)
+}
+
+export function tellChanges(mut engine: Engine) {
+  for (const { slot, text, over, hash } of engine.fields.changes.clone()) {
+    engine.touch.told.push({ what: 'change', node: engine.tree.id[slot], text: text.clone(), over, hash })
+  }
+  engine.fields.changes.clear()
+}
+
+// `moved` is whether the layout is another.
+export function settle(mut engine: Engine, moved: bool) {
+  if (moved) engine.touch.stale = true
+  if (moved || engine.touch.scrolled.length > 0) point(mut engine)
+  tellTyping(mut engine)
+  for (const at of 0..engine.fields.all.length) {
+    const slot = engine.fields.all[at].slot
+    if (slot == NONE) continue
+    const focused = slot == engine.tree.focused
+    if (engine.tree.state[slot] == 0 && !moved) continue
+    const look = engine.tree.look[slot]
+    const [w, h] = [engine.tree.w[slot], engine.tree.h[slot]]
+    place(mut engine.fields.all[at], engine.reader.looks[look], w, h, focused, mut engine.type)
+    if (!focused) {
+      engine.fields.all[at].lit = false
+      engine.fields.all[at].marks.clear()
+    }
+  }
+  if (moved) tellRooms(mut engine)
+  tellScrolls(mut engine)
+}
+
+function tellScrolls(mut engine: Engine) {
+  for (const id of engine.touch.scrolled) {
+    const slot = engine.tree.at(id)
+    if (slot == NONE || !engine.lookOf(slot).onScroll) continue
+    const { scrollX, scrollY, insideW, insideH, w, h } = engine.tree
+    engine.touch.told.push({
+      what: 'scroll', node: id, x: scrollX[slot], y: scrollY[slot],
+      left: max(insideW[slot], w[slot]), top: max(insideH[slot], h[slot]), w: w[slot], h: h[slot],
+    })
+  }
+  engine.touch.scrolled.clear()
+}
+
+// Views that asked to hear where they are, if that is elsewhere.
+function tellRooms(mut engine: Engine) {
+  if (!engine.reader.looks.some(look => look.onLayout)) return
+  let rooms = new Map<u32, [f32, f32, f32, f32]>()
+  for (const slot of 0..engine.tree.top) {
+    const look = engine.tree.look[slot]
+    if (engine.tree.id[slot] == 0 || look == NONE || !engine.reader.looks[look].onLayout) continue
+    if (engine.tree.at(engine.tree.id[slot]) != slot) continue
+    const told = about(engine, { what: 'resize' }, slot)
+    const room: [f32, f32, f32, f32] = [told.left, told.top, told.w, told.h]
+    const was = engine.touch.rooms.get(told.node)
+    if (was == null || was != room) engine.touch.told.push(told)
+    rooms.set(told.node, room)
+  }
+  engine.touch.rooms = rooms
+}
+
+test 'the caret blinks, and rests' {
+  assert blink(0)[0] && blink(1000)[0] && !blink(1200)[0] && blink(1700)[0] && blink(20000) == [true, Infinity]
+  assert blink(0)[1] == 1125 && blink(1200)[1] == 425 && blink(1700)[1] == 675
+}

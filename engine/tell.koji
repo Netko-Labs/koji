@@ -1,0 +1,105 @@
+// What a driver hears of the window, and how that is said in a line: as mirin's host does.
+
+import { ALT, CTRL, LOGO, REPEAT, SHIFT } from './rim'
+import { escape } from 'std/json'
+
+export type What =
+  'press' | 'change' | 'submit' | 'key' | 'hover' | 'pointer' | 'contextmenu' | 'keydown' | 'windowkey' | 'wheel'
+  | 'scroll' | 'resize' | 'typing' | 'active' | 'scale' | 'frame' | 'resync'
+
+export type Told = {
+  what: What,
+  // The driver's number for the element. 0 is the window.
+  node: u32 = 0,
+  // What is in a field, a key's name, what the pointer did.
+  text: string = '',
+  // What a key types, or null.
+  typed: string | null = null,
+  x: f32 = 0,
+  y: f32 = 0,
+  // Where the element is in the window. Of a view that scrolls, how large it is and what is in it.
+  left: f32 = 0,
+  top: f32 = 0,
+  w: f32 = 0,
+  h: f32 = 0,
+  mods: u32 = 0,
+  on: bool = false,
+  // Hashes of the text a change was made on, and of what it made.
+  over: u32 | null = null,
+  hash: u32 = 0,
+}
+
+// Adds the line to `out`.
+export function tell(told: Told, mut out: string) {
+  out += `{"type":"${told.what}","nodeId":"`
+  if (told.node == 0) out.append('root"') else out += `${told.node}"`
+  match (told.what) {
+    'press' => {
+      held(told.mods, mut out)
+      bounds(told, mut out)
+    },
+    'change' => {
+      quoted('value', told.text, mut out)
+      if (const over = told.over) out += `,"baseHash":${over}`
+      out += `,"textHash":${told.hash}`
+    },
+    'submit' | 'key' | 'resync' => quoted('value', told.text, mut out),
+    'hover' => {
+      out += `,"hovered":${told.on}`
+      bounds(told, mut out)
+    },
+    'pointer' => {
+      quoted('phase', told.text, mut out)
+      out += `,"x":${told.x},"y":${told.y}`
+      held(told.mods, mut out)
+      bounds(told, mut out)
+    },
+    'contextmenu' => {
+      out += `,"x":${told.x},"y":${told.y}`
+      held(told.mods, mut out)
+      bounds(told, mut out)
+    },
+    'keydown' | 'windowkey' => {
+      quoted('key', told.text, mut out)
+      if (const typed = told.typed) quoted('text', typed, mut out)
+      held(told.mods, mut out)
+      out += `,"repeat":${told.mods & REPEAT != 0}`
+    },
+    'wheel' => out += `,"dx":${told.x},"dy":${told.y}`,
+    'scroll' => {
+      out += `,"x":${told.x},"y":${told.y},"contentWidth":${told.left},"contentHeight":${told.top}`
+      out += `,"width":${told.w},"height":${told.h}`
+    },
+    'resize' => bounds(told, mut out),
+    'typing' => out += `,"typing":${told.on}`,
+    'active' => out += `,"active":${told.on}`,
+    'scale' => out += `,"scale":${told.x}`,
+    'frame' => {},
+  }
+  out.append('}\n')
+}
+
+function quoted(name: string, text: string, mut out: string) {
+  out += `,"${name}":"`
+  escape(text, mut out)
+  out.append('"')
+}
+
+function held(mods: u32, mut out: string) {
+  out += `,"shift":${mods & SHIFT != 0},"ctrl":${mods & CTRL != 0},"alt":${mods & ALT != 0},"meta":${mods & LOGO != 0}`
+}
+
+function bounds(told: Told, mut out: string) {
+  out += `,"bounds":{"x":${told.left},"y":${told.top},"width":${told.w},"height":${told.h}}`
+}
+
+test 'lines' {
+  let out = ''
+  tell({ what: 'change', node: 7, text: 'a"b', over: 5, hash: 9 }, mut out)
+  tell({ what: 'typing', on: true }, mut out)
+  tell({ what: 'windowkey', node: 3, text: 'a', typed: 'A', mods: SHIFT | REPEAT }, mut out)
+  const lines = out.lines()
+  assert lines[0] == '{"type":"change","nodeId":"7","value":"a\\u0022b","baseHash":5,"textHash":9}'
+  assert lines[1] == '{"type":"typing","nodeId":"root","typing":true}'
+  assert lines[2] == '{"type":"windowkey","nodeId":"3","key":"a","text":"A","shift":true,"ctrl":false,"alt":false,"meta":false,"repeat":true}'
+}
