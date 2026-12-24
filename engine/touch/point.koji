@@ -111,6 +111,8 @@ export function press(mut engine: Engine, button: u32, mods: u32, millis: u32, n
   if (button == LEFT_BUTTON && pressBar(mut engine, now)) return
   const { x, y, pressX, pressY, pressedAt } = engine.touch
   const hit = engine.tree.hovered
+  const isField = hit != NONE && engine.tree.kind[hit] == 'input'
+  focus(mut engine, isField ? hit : first(engine, look => look.onKeyDown), false, now)
   if (button == RIGHT_BUTTON) {
     const menu = first(engine, look => look.onContextMenu)
     if (menu != NONE) engine.touch.told.push(about(engine, { what: 'contextmenu', x, y, mods }, menu))
@@ -124,9 +126,6 @@ export function press(mut engine: Engine, button: u32, mods: u32, millis: u32, n
   engine.tree.pressed = hit
   shade(mut engine, hit, NONE, changesPressed)
 
-  const isField = hit != NONE && engine.tree.kind[hit] == 'input'
-  const target = isField ? hit : first(engine, look => look.onKeyDown)
-  focus(mut engine, target, false, now)
   if (isField) {
     engine.touch.selecting = engine.tree.id[hit]
     const at = byteAt(mut engine, hit)

@@ -223,6 +223,10 @@ test 'a group is one stop, and a trap holds the keyboard until it goes' {
   assert engine.tree.focused == field
   types(mut engine, TAB)
   assert engine.tree.focused == two && engine.tree.ring
+  engine.take({ what: DOWN, key: 2, x: 50, y: 50 }, '', 0)
+  assert engine.tree.focused == NONE && !engine.tree.ring
+  types(mut engine, TAB)
+  types(mut engine, TAB)
   engine.touch.told.clear()
   types(mut engine, HOME)
   settle(mut engine, false)
