@@ -64,3 +64,16 @@ test 'a sweep takes what nobody kept, and moves the rest' {
   const again = type.run('entry 1', {})
   assert type.text(again) == 'entry 1'
 }
+
+test 'another scale draws everything anew, and may come before the first word' {
+  let type = new Type()
+  type.rescale(1.5)
+  const run = type.run('no', { size: 20, lineHeight: 30 })
+  let shapes: Shape[] = []
+  type.draw(run, 10, 0, 200, 'left', 0xff000000, mut shapes)
+  const era = type.era
+  type.rescale(3)
+  assert type.era != era
+  type.draw(run, 10, 0, 200, 'left', 0xff000000, mut shapes)
+  assert shapes.length == 4 && 1.8 < shapes[2].h / shapes[0].h < 2.2
+}

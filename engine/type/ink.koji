@@ -53,7 +53,7 @@ export class Inks {
     this.era += 1
     this.shelves.clear()
     this.bottom = 0
-    for (mut tile of this.tiles[4:]) tile = { w: NOT_YET }
+    for (const at of 4..this.tiles.length) this.tiles[at] = { w: NOT_YET }
   }
 
   // Puts a tile in the atlas that is not in it.
