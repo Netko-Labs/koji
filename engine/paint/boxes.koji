@@ -12,6 +12,7 @@ export type Box = { left: f32, top: f32, right: f32, bottom: f32 }
 const RING: f32 = 2
 const RING_OUT: f32 = 2
 const RING_GAP: f32 = 1.5
+const RING_COLOR: u32 = 0xfff6823b
 const INPUT_EDGE: Edges = { top: 1, right: 1, bottom: 1, left: 1 }
 // How much of a corner is empty where it is round: what comes closer than that covers the border.
 const BEND: f32 = 0.3
@@ -92,13 +93,22 @@ function sides(box: Box, width: Edges, color: u32, scale: f32, mut out: Shape[])
   if (far > 0) out.push(boxed({ left: right - far, top: top + up, right, bottom: bottom - down }, 0, color, 0, 0))
 }
 
-// Its colours are those of the nearest view that says one.
+// The colour that the nearest view says, itself or around it. 0 if none does.
+function said(tree: Tree, looks: Look[], slot: u32, colour: (look: Look) => u32): u32 {
+  let at = slot
+  while (at != NONE) {
+    const says = colour(looks[tree.look[at]])
+    if (says != 0) return says
+    at = tree.parent[at]
+  }
+  return 0
+}
+
 function ring(tree: Tree, looks: Look[], slot: u32, box: Box, fade: f32, scale: f32, mut out: Shape[]) {
   const { cornerRadius } = looks[tree.look[slot]]
-  let around = slot
-  while (around != NONE && looks[tree.look[around]].focusRingColor == 0) around = tree.parent[around]
-  if (around == NONE) return
-  const { focusRingColor: color, focusRingGapColor: gap } = looks[tree.look[around]]
+  const says = said(tree, looks, slot, look => look.focusRingColor)
+  const color = says == 0 ? RING_COLOR : says
+  const gap = said(tree, looks, slot, look => look.focusRingGapColor)
   out.push(boxed(grown(box, round((RING + RING_OUT) * scale)), (cornerRadius + RING + RING_OUT) * scale, 0, faded(color, fade), stroke(RING, scale)))
   if (gap == 0) return
   out.push(boxed(grown(box, round(RING_OUT * scale)), (cornerRadius + RING_OUT) * scale, 0, faded(gap, fade), stroke(RING_GAP, scale)))
