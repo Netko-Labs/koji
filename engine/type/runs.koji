@@ -17,6 +17,9 @@ export type Run = {
   lines: u32,
   tag: u32,
   kept: bool,
+  // The width it was last cut short for, and the run that shows then.
+  cutAt: f32 = NaN,
+  cutTo: u32 = 0,
 }
 
 const FREE: u64 = 0
@@ -100,6 +103,7 @@ export class Runs {
       this.all[at].text = u32(this.text.length)
       this.all[at].first = u32(this.pens.length)
       this.all[at].kept = false
+      this.all[at].cutAt = NaN
       this.text.append(text[from:to])
       this.pens.append(pens[glyphs:past])
       this.inks.append(inks[glyphs:past])

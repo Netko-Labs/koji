@@ -30,6 +30,11 @@ test 'what is too long ends in …' {
   const { width, height } = type.room(run, 100)
   assert 60 < width <= 101 && height == 20
   assert type.room(run, 2).width == 0
+  assert type.room(run, 100) == { width, height }
+  type.keep(run)
+  type.sweep()
+  for (const i of 0..9) type.run(`another ${i}`, {})
+  assert type.room(run, 100) == { width, height }
 }
 
 test 'glyphs are drawn where they belong' {
