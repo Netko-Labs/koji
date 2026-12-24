@@ -65,7 +65,6 @@ export function tellChanges(mut engine: Engine) {
 
 // `moved` is whether the layout is another.
 export function settle(mut engine: Engine, moved: bool) {
-  if (moved) engine.touch.stale = true
   if (moved || engine.touch.scrolled.length > 0) point(mut engine)
   tellTyping(mut engine)
   for (const at of 0..engine.fields.all.length) {

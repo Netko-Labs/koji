@@ -9,7 +9,7 @@ import { Told } from '../tell'
 import { NONE, PAINT } from '../tree'
 import { barsAt, dragBar, pressBar, showBar } from './bars'
 import { focus } from './focus'
-import { corner, spilling, under } from './under'
+import { corner, under } from './under'
 
 const LEFT_BUTTON: u32 = 1
 const RIGHT_BUTTON: u32 = 2
@@ -37,12 +37,8 @@ function changesPressed(look: Look): bool {
 // Finds what is under the pointer again, and does what follows if it is something else.
 export function point(mut engine: Engine) {
   const { x, y, here } = engine.touch
-  if (engine.touch.stale) {
-    spilling(engine.tree, engine.reader.looks, mut engine.touch.spills)
-    engine.touch.stale = false
-  }
   const root = engine.tree.root
-  const found = here && root != NONE ? under(engine.tree, engine.reader.looks, engine.touch.spills, root, x, y) : NONE
+  const found = here && root != NONE ? under(engine.tree, engine.reader.looks, root, x, y) : NONE
   const was = engine.tree.hovered
   if (found != was) {
     engine.tree.hovered = found
