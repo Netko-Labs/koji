@@ -77,10 +77,9 @@ int32_t rim_draw(const Draw *draws, size_t count, uint32_t background);
 // ---- type.c: FreeType, HarfBuzz and fontconfig ----
 
 typedef struct {
-  uint32_t font, glyph;
+  uint32_t glyph;      // 0: the font has not got it
   uint32_t at;         // the byte of the text that it begins at
-  float x, y;          // where from the pen, device pixels
-  float advance;
+  float advance, x, y; // in ems. x and y are where it is drawn from the pen, up is positive
 } Glyph;
 
 typedef struct {
@@ -89,11 +88,20 @@ typedef struct {
 } Raster;
 
 int32_t type_open(void);
-// The font for a family ("" is what the desktop uses for words, "monospace" for code) at a weight. Below 0: none.
+// The font nearest to a family (which ends in a 0) at a weight. Below 0: there is no such family. "sans-serif" and "monospace" are
+// always something.
 int32_t type_font(const uint8_t *family, uint32_t weight, uint32_t italic);
-// Ascent, descent and line gap at a size in device pixels, all positive.
-void type_lines(uint32_t font, float size, float *into);
-// Shapes one line. A letter the font has not comes from one that has. `tabular`: figures of one width.
-size_t type_shape(uint32_t font, float size, uint32_t tabular, const uint8_t *text, size_t length, Glyph *into, size_t room);
-// The coverage of a glyph, moved right by `shift` quarters of a pixel. How many bytes, 0 for a blank one.
+// What the family of a font is called, as UTF-8 that ends in a 0.
+const char *type_name(uint32_t font);
+// The font for a letter in the words of another: that one if it has the letter. Below 0: none has.
+int32_t type_other(uint32_t font, uint32_t letter);
+// Ascent, descent and line gap in ems, all positive.
+void type_lines(uint32_t font, float *into);
+// Shapes one word or one space in one font. `tabular`: figures of one width.
+size_t type_shape(uint32_t font, uint32_t tabular, const uint8_t *text, size_t length, Glyph *into, size_t room);
+// For the 128 letters of ASCII: 1 where the letters beside one can make it another glyph, 2 where it can do
+// that to the ones beside it. Kerning does not count.
+void type_mixing(uint32_t font, uint32_t tabular, uint8_t *into);
+// The coverage of a glyph at a size in device pixels, moved right by `shift` quarters of one. How many bytes, 0
+// for a blank one.
 size_t type_raster(uint32_t font, uint32_t glyph, float size, uint32_t shift, Raster *about, uint8_t *into, size_t room);

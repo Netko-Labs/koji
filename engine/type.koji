@@ -1,8 +1,15 @@
 // Words: how much room they take, and which shapes they are. What was set once is kept, so the same words in
 // the same style cost a look in a table.
 
-import { ATLAS, GLYPH, Glyph, Raster, Shape, rim_glyph, type_font, type_lines, type_open, type_raster, type_shape } from './rim'
+import { GLYPH, Shape } from './rim'
 import { TextAlign } from 'std/tags'
+import { letterAt } from './type/breaks'
+import { caretOf, nearestOf } from './type/caret'
+import { Fonts, LETTERS } from './type/font'
+import { BLANK, Inks } from './type/ink'
+import { Run, Runs, tagOf } from './type/runs'
+import { Cut, Line, clear, setText } from './type/words'
+import { Row, leastOf, rowsOf } from './type/wrap'
 
 export type Style = {
   size: f32 = 14,
@@ -19,53 +26,246 @@ export type Style = {
 
 export type Room = { width: f32, height: f32 }
 
+type Set = { style: Style, cut: Cut, line: f32 }
+
+const LINE_HEIGHT: f32 = 1.618034
+const DOTS = '…'
+// How much wider than its box a line may be before it is cut. A box that was made for a line is a whole
+// number of device pixels, and so may lack a part of one.
+const SLACK: f32 = 1
+
 export class Type {
   // Device pixels in a logical one.
   scale: f32 = 1
   // Counts how often the atlas began anew. Shapes drawn in another era show other glyphs: draw them again.
   era: u32 = 0
+  sets: Set[]
+  // The last style that was asked for.
+  set: usize = 0
+  // The last run that was found. Who says the same again says it in the same order.
+  latest: u32 = 0
+  runs: Runs
+  fonts: Fonts
+  inks: Inks
+  held: Line
+  rows: Row[]
 
   // The run that `text` is in `style`. The same again is the same run, until a `sweep` finds that nobody kept it.
   run(text: string, style: Style): u32 {
-    panic('not written yet')
+    if (this.set >= this.sets.length || this.sets[this.set].style != style) this.set = this.setOf(style)
+    return this.runIn(text, this.set)
   }
 
   text(run: u32): view string {
-    panic('not written yet')
+    const { text, length } = this.runs.all[run]
+    return this.runs.text[usize(text):usize(text) + usize(length)]
   }
 
   // The room it takes with no more than `width` to be in, in logical pixels. f32.MAX is as much as it wants.
   room(run: u32, width: f32): Room {
-    panic('not written yet')
+    const { style, width: wide, lines } = this.runs.all[run]
+    const line = this.sets[style].line
+    if (wide <= width) return { width: ceil(wide), height: line * f32(lines) }
+    if (this.sets[style].style.truncate) {
+      const shown = this.runs.all[this.fit(run, width)]
+      return { width: ceil(shown.width), height: line * f32(shown.lines) }
+    }
+    this.wrap(run, width)
+    return { width: ceil(width), height: line * f32(this.rows.length) }
+  }
+
+  // How narrow it can be with no word broken: as wide as the widest one.
+  least(run: u32): f32 {
+    const { first, count, last } = this.runs.all[run]
+    const [from, to] = [usize(first), usize(first) + usize(count)]
+    return leastOf(this.runs.pens[from:to], this.runs.inks[from:to], last)
   }
 
   // Adds the shapes of its glyphs to `out`. `x` and `y` are the corner of its box in logical pixels, from the
   // corner of its layer, and `width` is the box's.
   draw(run: u32, x: f32, y: f32, width: f32, align: TextAlign, color: u32, mut out: Shape[]) {
-    panic('not written yet')
+    const { style, width: wide, lines } = this.runs.all[run]
+    const shown = wide > width && this.sets[style].style.truncate ? this.fit(run, width) : run
+    const { first, count, last, base } = this.runs.all[shown]
+    const line = this.sets[style].line
+    if (shown != run || wide <= width && lines == 1) {
+      this.put(usize(first), usize(count), x + aside(align, width, last), y + base, 0, color, mut out)
+      return
+    }
+    this.wrap(run, width)
+    for (const i of 0..this.rows.length) {
+      const { from, to, start, end } = this.rows[i]
+      const left = x + aside(align, width, end - start)
+      this.put(usize(first) + from, to - from, left, y + base + line * f32(i), start, color, mut out)
+    }
+  }
+
+  // Glyphs on one line. `x` is where the pen `start` is, and `y` where the letters stand.
+  private put(first: usize, count: usize, x: f32, y: f32, start: f32, color: u32, mut out: Shape[]) {
+    const scale = this.scale
+    const corner = floor(x * scale)
+    const part = x * scale - corner
+    const down = whole(y * scale)
+    for (const at of first..first + count) {
+      const ink = this.runs.inks[at]
+      if (ink == BLANK) continue
+      const quarters = whole((part + (this.runs.pens[at] - start) * scale) * 4)
+      const pixel = floor(quarters / 4)
+      const place = usize(ink) * 4 + usize(quarters - pixel * 4)
+      if (this.inks.missing(place)) {
+        this.inks.fill(place, scale)
+        this.era = this.inks.era
+      }
+      const { left, top, w, h, u, v } = this.inks.tiles[place]
+      if (w == 0) continue
+      out.push({
+        x: corner + pixel + f32(left),
+        y: down + f32(top),
+        w: f32(w),
+        h: f32(h),
+        fill: color,
+        u,
+        v,
+        kind: GLYPH,
+      })
+    }
   }
 
   // For a field: how far into the line the caret before the byte `at` is, and which byte is nearest to `x`.
+  // Neither is ever inside of what is one letter to a person. Text from right to left is not looked after.
   caret(run: u32, at: usize): f32 {
-    panic('not written yet')
+    const { first, count, last } = this.runs.all[run]
+    const [from, to] = [usize(first), usize(first) + usize(count)]
+    return caretOf(this.text(run), this.runs.pens[from:to], this.runs.bytes[from:to], last, at)
   }
 
   nearest(run: u32, x: f32): usize {
-    panic('not written yet')
+    const { first, count, last } = this.runs.all[run]
+    const [from, to] = [usize(first), usize(first) + usize(count)]
+    return nearestOf(this.text(run), this.runs.pens[from:to], this.runs.bytes[from:to], last, x)
   }
 
   // Whether it holds twice what it did after the last sweep. Ask once a frame, and if so `keep` each run that
   // is still shown and `sweep` the others away.
   crowded(): bool {
-    return false
+    return this.runs.crowded()
   }
 
-  keep(run: u32) {}
+  keep(run: u32) {
+    this.runs.keep(run)
+  }
 
-  sweep() {}
+  sweep() {
+    this.runs.sweep()
+  }
 
-  // Everything is set again: the scale has changed.
+  // Everything is drawn again: the scale has changed.
   rescale(scale: f32) {
+    if (scale == this.scale) return
     this.scale = scale
+    this.inks.empty()
+    this.era = this.inks.era
   }
+
+  private runIn(text: string, set: usize): u32 {
+    const guess = this.latest + 1
+    if (usize(guess) < this.runs.all.length && this.runs.says(guess, text, u32(set))) {
+      this.latest = guess
+      return guess
+    }
+    const tag = tagOf(text, u32(set))
+    this.latest = this.runs.find(text, u32(set), tag) ?? this.make(text, set, tag)
+    return this.latest
+  }
+
+  private make(text: string, set: usize, tag: u32): u32 {
+    clear(mut this.held)
+    setText(text, mut this.sets[set].cut, mut this.fonts, mut this.inks, mut this.held)
+    const { cut, line } = this.sets[set]
+    const { rise, fall } = this.held.reach
+    const run: Run = {
+      style: u32(set),
+      text: u32(this.runs.text.length),
+      length: u32(text.length),
+      first: u32(this.runs.pens.length),
+      count: u32(this.held.pens.length),
+      width: this.held.widest,
+      last: this.held.pen,
+      base: (line + (rise - fall) * cut.size) / 2,
+      lines: this.held.ended + 1,
+      tag,
+      kept: false,
+    }
+    this.runs.text.append(text)
+    this.runs.pens.append(this.held.pens)
+    this.runs.inks.append(this.held.inks)
+    this.runs.bytes.append(this.held.bytes)
+    return this.runs.add(run)
+  }
+
+  private setOf(style: Style): usize {
+    for (const [i, set] of this.sets.entries()) {
+      if (set.style == style) return i
+    }
+    const font = this.fonts.choose(style.weight, style.italic, style.mono, style.display)
+    const letters = this.fonts.lettersOf(font, style.tabular)
+    let cut: Cut = { font, tabular: style.tabular, size: style.size, letters, inks: [] }
+    cut.inks.resize(LETTERS, BLANK)
+    this.sets.push({ style, cut: move cut, line: style.lineHeight ?? style.size * LINE_HEIGHT })
+    return this.sets.length - 1
+  }
+
+  private wrap(run: u32, width: f32) {
+    const { first, count, last } = this.runs.all[run]
+    const [from, to] = [usize(first), usize(first) + usize(count)]
+    const { pens, inks, bytes } = this.runs
+    rowsOf(pens[from:to], inks[from:to], bytes[from:to], last, width, mut this.rows)
+  }
+
+  // The run to show in place of one that is too long: as much of it as fits, and ….
+  private fit(run: u32, width: f32): u32 {
+    const { style, width: wide } = this.runs.all[run]
+    const set = usize(style)
+    const most = width + SLACK
+    if (wide <= most) return run
+    const text = this.text(run).clone()
+    const dots = this.wide(DOTS, set)
+    if (dots > most) return this.runIn('', set)
+    const bytes = text.bytes()
+    let [at, end, sum]: [usize, usize, f32] = [0, 0, 0]
+    while (at < bytes.length) {
+      if (sum + dots < most) end = at
+      const [_, size] = letterAt(bytes, at)
+      sum += this.wide(text[at:at + size], set)
+      at += size
+      if (floor(sum) > most) {
+        while (end > 0 && isTrimmed(bytes[end - 1])) end -= 1
+        return this.runIn(`${text[:end]}${DOTS}`, set)
+      }
+    }
+    return run
+  }
+
+  private wide(text: string, set: usize): f32 {
+    return this.runs.all[this.runIn(text, set)].width
+  }
+}
+
+// What is taken off before the …: spaces, and the signs of ASCII.
+function isTrimmed(byte: u8): bool {
+  return byte <= 47 || 58 <= byte <= 64 || 91 <= byte <= 96 || 123 <= byte <= 126
+}
+
+// How far from the left of its box a line begins.
+function aside(align: TextAlign, width: f32, line: f32): f32 {
+  return match (align) {
+    'left' => 0,
+    'center' => (width - line) / 2,
+    'right' => width - line,
+  }
+}
+
+// The nearest whole number, and of a half the one nearer to 0, as in mirin's host.
+function whole(x: f32): f32 {
+  return x < 0 ? floor(x + 0.5) : ceil(x - 0.5)
 }
