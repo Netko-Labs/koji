@@ -87,7 +87,8 @@ export class Type {
   }
 
   // Adds the shapes of its glyphs to `out`. `x` and `y` are the corner of its box in logical pixels, from the
-  // corner of its layer, and `width` is the box's.
+  // corner of its layer, and `width` is the box's. mirin's boxes begin and end on whole device pixels, those of
+  // texts too: round them before.
   draw(run: u32, x: f32, y: f32, width: f32, align: TextAlign, color: u32, mut out: Shape[]) {
     const { style, width: wide, lines } = this.runs.all[run]
     const shown = wide > width && this.sets[style].style.truncate ? this.fit(run, width) : run
