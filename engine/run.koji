@@ -1,8 +1,8 @@
 // An app in Koji with the engine inside it: one program, no host and no pipe.
 
-import { Told } from './tell'
+import { Told, tell } from './tell'
 import { Window } from './window'
-import { Event } from 'std/event'
+import { Event, readEvent } from 'std/event'
 import { now } from 'std/time'
 import { hear, show, Ui } from 'std/ui'
 
@@ -14,20 +14,26 @@ export function run<App>(move app: App, title: string = 'Koji', width: u32 = 960
   let window = Window.open(title, '', width, height) ?? panic('no window')
   show(mut shown, mut ui)
   window.engine.read(ui.sent(), now())
-  while (window.wait([file.file for file of ui.kept.wakes.files], now() + (ui.kept.wakes.wait(now()) ?? Infinity))) {
+  let due: f64 = 0
+  while (true) {
+    const wakes = ui.kept.wakes.wait(now())
+    const until = wakes != null ? min(due, now() + wakes) : due
+    if (!window.wait([file.file for file of ui.kept.wakes.files], until)) break
     ui.kept.wakes.woken(window.ready)
-    while (const event = ui.kept.wakes.next()) tell(mut shown, mut ui, event, mut window)
+    while (const event = ui.kept.wakes.next()) goes(mut shown, mut ui, event, mut window)
     for (const told of replace(mut window.engine.touch.told, [])) {
-      if (told.node != 0) tell(mut shown, mut ui, eventOf(told), mut window)
+      if (told.node != 0) goes(mut shown, mut ui, eventOf(told), mut window)
     }
     window.serve()
-    window.draw()
+    due = window.draw()
+    // The layout can move something away from under the pointer, and the app is to hear of that too.
+    if (window.engine.touch.told.length > 0) due = 0
   }
   window.close()
 }
 
-// The app hears of it, and the window shows what became of that.
-function tell<App>(mut app: App, mut ui: Ui, event: Event, mut window: Window) {
+// The app hears of it, and the engine of what became of that.
+function goes<App>(mut app: App, mut ui: Ui, event: Event, mut window: Window) {
   hear(mut app, mut ui, event)
   if (ui.sent().length == 0 || window.engine.read(ui.sent(), now())) return
   ui.forget()
@@ -35,13 +41,47 @@ function tell<App>(mut app: App, mut ui: Ui, event: Event, mut window: Window) {
   window.engine.read(ui.sent(), now())
 }
 
-// As `readEvent` of `std/event` makes it of the line.
+// What `readEvent` makes of the line that `tell` writes, without the line.
 function eventOf(told: Told): Event {
   const { what, node, text, x, y, left, top, on, over } = told
-  let event = Event({ type: `${what}`, node, value: text.clone(), key: text.clone(), x, y, hovered: on, over })
-  if (what != 'pointer') return event
-  event.phase = text == 'down' ? 'down' : text == 'move' ? 'move' : text == 'hover' ? 'hover' : 'up'
-  event.x -= left
-  event.y -= top
+  let event = Event({ type: `${what}`, node })
+  match (what) {
+    'change' => {
+      event.value = text.clone()
+      event.over = over
+    },
+    'submit' | 'key' => event.value = text.clone(),
+    'keydown' | 'windowkey' => event.key = text.clone(),
+    'hover' => event.hovered = on,
+    'pointer' => {
+      event.phase = text == 'down' ? 'down' : text == 'move' ? 'move' : text == 'hover' ? 'hover' : 'up'
+      event.x = x - left
+      event.y = y - top
+    },
+    'contextmenu' => {
+      event.x = x
+      event.y = y
+    },
+    _ => {},
+  }
   return event
+}
+
+test 'an app hears the same with the engine inside it as over a pipe' {
+  const all: Told[] = [
+    { what: 'press', node: 3, left: 4, top: 5, w: 6, h: 7 },
+    { what: 'change', node: 4, text: 'ko"ji', over: 77, hash: 9 },
+    { what: 'submit', node: 4, text: 'koji' },
+    { what: 'key', node: 4, text: 'down' },
+    { what: 'hover', node: 5, on: true, left: 1 },
+    { what: 'pointer', node: 6, text: 'move', x: 40.5, y: 30, left: 10, top: 20 },
+    { what: 'pointer', node: 6, text: 'up', x: 1, y: 2, left: 10, top: 20 },
+    { what: 'contextmenu', node: 7, x: 12, y: 13, left: 10, top: 10 },
+    { what: 'windowkey', node: 8, text: 'escape' },
+  ]
+  for (const told of all) {
+    let line = ''
+    tell(told, mut line)
+    assert `${eventOf(told)}` == `${readEvent(line.trimEnd())}`
+  }
 }

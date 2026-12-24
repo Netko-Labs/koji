@@ -24,7 +24,9 @@ flowchart LR
 | `field.koji`, `field/` | typing: keys, words, the caret's place, and the driver's text and somebody's put together (`rebase.koji`) |
 | `tell.koji` | what a driver hears, as a value and as mirin's line |
 | `engine.koji` | all of it together, without stdin and stdout: what an app in Koji can have inside itself |
+| `window.koji` | the loop around an engine: sleep, take in what happened, draw. Both of the next two stand on it |
 | `host.koji`, `host/` | the program that a driver starts: lines in (`pipe.koji`), what they ask (`orders.koji`), events out |
+| `run.koji` | an app in Koji with the engine inside it: `run(move app)`, as `std/window` does with a host |
 
 ## What makes it quick
 

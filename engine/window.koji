@@ -9,6 +9,8 @@ export class Window {
   engine: Engine
   // Which of the files that `wait` was given can be read.
   ready: bool[]
+  // Whether there has been a frame yet.
+  drawn: bool = false
   got: u8[]
   typed: u8[]
   cursor: u32 = 0
@@ -24,8 +26,7 @@ export class Window {
   wait(files: i32[], until: f64): bool {
     this.got.clear()
     this.got.resize(files.length, 0)
-    const due = min(until, this.engine.tick(now()))
-    const millis = due < Infinity ? i32(min(max(ceil(due - now()), 0), 1e9)) : -1
+    const millis = until < Infinity ? i32(min(max(ceil(until - now()), 0), 1e9)) : -1
     if (rim_wait(files, mut this.got, files.length, millis) < 0) return false
     this.ready = [got != 0 for got of this.got]
     let what: Happened = {}
@@ -57,9 +58,15 @@ export class Window {
     this.engine.touch.pastes = false
   }
 
-  // A frame, if there is anything new and the display is ready for one. If it is not, `wait` ends when it is.
-  draw(): bool {
-    return this.engine.tree.news && rim_ready() != 0 && this.engine.frame(now())
+  // A frame, if anything is new, the display is ready for one, and it is not before `after`. Until when there is
+  // nothing to do, should nothing happen: a display that was not ready ends `wait` by itself.
+  draw(after: f64 = 0): f64 {
+    const due = this.engine.tick(now())
+    if (!this.engine.tree.news) return due
+    if (after > now()) return min(due, after)
+    if (rim_ready() == 0 || !this.engine.frame(now())) return due
+    this.drawn = true
+    return this.engine.tick(now())
   }
 
   close() {

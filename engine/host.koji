@@ -1,11 +1,10 @@
 // The engine as a program of its own, in the place of `mirin-metal-host`: a driver writes trees to its stdin and
 // reads what happened from its stdout, a line each.
 
-import { Engine } from './engine'
 import { Pipe } from './host/pipe'
 import { obey } from './host/orders'
-import { CLOSE, Happened, KEY, NOTHING, PASTE, rim_close, rim_copy, rim_cursor, rim_event, rim_open, rim_paste, rim_ready, rim_text, rim_wait } from './rim'
 import { tell } from './tell'
+import { Window } from './window'
 import { env } from 'std/env'
 import { textOf } from 'std/lines'
 import { sendTo } from 'std/process'
@@ -22,36 +21,13 @@ const ANSWER: f64 = 4
 const REST: f64 = 100
 
 class Host {
-  engine: Engine
+  window: Window
   pipe: Pipe
   out: string
-  typed: u8[]
-  cursor: u32 = 0
   // Until when a frame is worth waiting with, for the driver may have more to put in it.
   patience: f64 = 0
   // The driver has to send all of it, and what it changes until then is of a tree that is not here.
   lost: bool = false
-  drawn: bool = false
-
-  // Whatever the window has to say. False once it is closed.
-  look(): bool {
-    let what: Happened = {}
-    while (rim_event(mut what) != 0) {
-      if (what.what == CLOSE) return false
-      const typed = what.what == KEY || what.what == PASTE ? this.text() : ''
-      this.engine.take(what, typed, now())
-    }
-    return true
-  }
-
-  private text(): string {
-    const size = rim_text(mut this.typed, this.typed.length)
-    if (size > this.typed.length) {
-      this.typed.resize(size, 0)
-      rim_text(mut this.typed, size)
-    }
-    return (textOf(this.typed[:size]) ?? '').clone()
-  }
 
   // What the driver wrote. False once it is gone.
   hear(): bool {
@@ -75,72 +51,52 @@ class Host {
     }
     const isPatch = line.startsWith('{"patch"')
     if (!isPatch && !line.startsWith('{"type"')) {
-      obey(mut this.engine, line, now())
+      obey(mut this.window.engine, line, now())
       return
     }
     if (isPatch && this.lost) return
-    this.lost = !this.engine.read(line, now())
-    if (this.lost) this.engine.touch.told.push({ what: 'resync', text: 'it does not fit the tree' })
+    this.lost = !this.window.engine.read(line, now())
+    if (this.lost) this.window.engine.touch.told.push({ what: 'resync', text: 'it does not fit the tree' })
   }
 
   // Tells the driver what happened, and does what the engine wants of the window.
   answer() {
-    if (this.engine.touch.told.length > 0) {
+    if (this.window.engine.touch.told.length > 0) {
       this.out.clear()
-      for (const told of this.engine.touch.told) tell(told, mut this.out)
-      this.engine.touch.told.clear()
+      for (const told of this.window.engine.touch.told) tell(told, mut this.out)
+      this.window.engine.touch.told.clear()
       sendTo(1, this.out)
       this.patience = max(this.patience, now() + ANSWER)
     }
-    if (this.engine.touch.cursor != this.cursor) {
-      this.cursor = this.engine.touch.cursor
-      rim_cursor(this.cursor)
-    }
-    if (const copied = replace(mut this.engine.touch.copied, null)) rim_copy(copied.bytes(), copied.length)
-    if (this.engine.touch.pastes) rim_paste()
-    this.engine.touch.pastes = false
+    this.window.serve()
   }
 
-  draw() {
-    if (!this.engine.frame(now())) return
-    if (!this.drawn) this.engine.touch.told.push({ what: 'frame' })
-    this.drawn = true
+  draw(): f64 {
+    const first = !this.window.drawn
+    const due = this.window.draw(after: this.patience)
+    if (first && this.window.drawn) this.window.engine.touch.told.push({ what: 'frame' })
     this.answer()
+    return due
   }
-}
-
-function millis(until: f64): i32 {
-  return until == Infinity ? -1 : i32(min(max(ceil(until - now()), 0), 1e9))
 }
 
 function main() {
   signal(SIGPIPE, IGNORED)
   sendTo(1, PROTOCOL)
-  let host = new Host()
-  host.pipe = Pipe.of(0)
-  host.typed.resize(256, 0)
   const size = (env('MIRIN_METAL_SIZE') ?? '').split('x')
   const width: u32 = (size.at(0) ?? '').parse() ?? 960
   const height: u32 = (size.at(1) ?? '').parse() ?? 640
-  const title = env('MIRIN_METAL_TITLE') ?? 'mirin metal'
-  const app = env('MIRIN_METAL_APP_ID') ?? ''
-  if (rim_open(`${title}\0`.bytes(), `${app}\0`.bytes(), width, height) != 0) return
-  let ready: u8[] = [0]
+  const window = Window.open(env('MIRIN_METAL_TITLE') ?? 'mirin metal', env('MIRIN_METAL_APP_ID') ?? '', width, height)
+  if (window == null) return
+  let host = new Host()
+  host.window = window
+  host.pipe = Pipe.of(0)
   let due = Infinity
-  while (true) {
-    if (rim_wait([0], mut ready, 1, millis(due)) < 0) break
-    if (!host.look()) break
+  while (host.window.wait([0], due)) {
     host.answer()
-    if (ready[0] != 0 && !host.hear()) break
+    if (host.window.ready[0] && !host.hear()) break
     host.answer()
-    due = host.engine.tick(now())
-    if (!host.engine.tree.news) continue
-    if (host.patience > now()) {
-      due = min(due, host.patience)
-    } else if (rim_ready() != 0) {
-      host.draw()
-      due = host.engine.tick(now())
-    }
+    due = host.draw()
   }
-  rim_close()
+  host.window.close()
 }
