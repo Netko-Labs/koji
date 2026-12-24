@@ -12,7 +12,7 @@ import { Cut, Line, clear, setText } from './type/words'
 import { Row, leastOf, rowsOf } from './type/wrap'
 
 export type Style = {
-  size: f32 = 14,
+  size: f32 = 16,
   weight: u32 = 400,
   // From one line to the next. Null is what the host in Rust uses for the size.
   lineHeight: f32 | null = null,
@@ -74,21 +74,16 @@ export class Type {
     return { width: ceil(width), height: line * f32(this.rows.length) }
   }
 
-  // How narrow it can be with no word broken: as wide as the widest one.
+  // The width of its widest word, in logical pixels: it cannot do with less.
   least(run: u32): f32 {
     const { first, count, last } = this.runs.all[run]
     const [from, to] = [usize(first), usize(first) + usize(count)]
     return leastOf(this.runs.pens[from:to], this.runs.inks[from:to], last)
   }
 
-  // The width of its widest word, in logical pixels: it cannot do with less.
-  least(run: u32): f32 {
-    panic('not written yet')
-  }
-
   // How far under the top of its box the first line stands, in logical pixels.
   baseline(run: u32): f32 {
-    panic('not written yet')
+    return this.runs.all[run].base
   }
 
   // Adds the shapes of its glyphs to `out`. `x` and `y` are the corner of its box in logical pixels, from the

@@ -20,6 +20,8 @@ export type Run = {
 }
 
 const FREE: u64 = 0
+// The style of a run that nobody will ask for.
+const GONE: u32 = u32.MAX
 const SLOTS: usize = 1024
 // Fewer than this are never too many.
 const FEW: usize = 4096
@@ -89,6 +91,7 @@ export class Runs {
       const { text: letters, length, first, count, tag, kept } = this.all[at]
       if (!kept || tag == 0) {
         this.all[at].tag = 0
+        this.all[at].style = GONE
         this.spare.push(u32(at))
         continue
       }
