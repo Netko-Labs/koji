@@ -1,0 +1,47 @@
+// An app in Koji with the engine inside it: one program, no host and no pipe.
+
+import { Told } from './tell'
+import { Window } from './window'
+import { Event } from 'std/event'
+import { now } from 'std/time'
+import { hear, show, Ui } from 'std/ui'
+
+// Shows `app` in a window of its own until it is closed, as `run` of `std/window` does with mirin's host.
+export function run<App>(move app: App, title: string = 'Koji', width: u32 = 960, height: u32 = 640) {
+  let shown = move app
+  let ui = new Ui()
+  ui.kept.fields.rebases = true
+  let window = Window.open(title, '', width, height) ?? panic('no window')
+  show(mut shown, mut ui)
+  window.engine.read(ui.sent(), now())
+  while (window.wait([file.file for file of ui.kept.wakes.files], now() + (ui.kept.wakes.wait(now()) ?? Infinity))) {
+    ui.kept.wakes.woken(window.ready)
+    while (const event = ui.kept.wakes.next()) tell(mut shown, mut ui, event, mut window)
+    for (const told of replace(mut window.engine.touch.told, [])) {
+      if (told.node != 0) tell(mut shown, mut ui, eventOf(told), mut window)
+    }
+    window.serve()
+    window.draw()
+  }
+  window.close()
+}
+
+// The app hears of it, and the window shows what became of that.
+function tell<App>(mut app: App, mut ui: Ui, event: Event, mut window: Window) {
+  hear(mut app, mut ui, event)
+  if (ui.sent().length == 0 || window.engine.read(ui.sent(), now())) return
+  ui.forget()
+  show(mut app, mut ui)
+  window.engine.read(ui.sent(), now())
+}
+
+// As `readEvent` of `std/event` makes it of the line.
+function eventOf(told: Told): Event {
+  const { what, node, text, x, y, left, top, on, over } = told
+  let event = Event({ type: `${what}`, node, value: text.clone(), key: text.clone(), x, y, hovered: on, over })
+  if (what != 'pointer') return event
+  event.phase = text == 'down' ? 'down' : text == 'move' ? 'move' : text == 'hover' ? 'hover' : 'up'
+  event.x -= left
+  event.y -= top
+  return event
+}

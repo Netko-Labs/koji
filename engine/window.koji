@@ -1,0 +1,68 @@
+// The window around an engine: what happens in it goes in, and what the engine wants of it comes out.
+
+import { Engine } from './engine'
+import { CLOSE, Happened, KEY, PASTE, rim_close, rim_copy, rim_cursor, rim_event, rim_open, rim_paste, rim_ready, rim_text, rim_wait } from './rim'
+import { textOf } from 'std/lines'
+import { now } from 'std/time'
+
+export class Window {
+  engine: Engine
+  // Which of the files that `wait` was given can be read.
+  ready: bool[]
+  got: u8[]
+  typed: u8[]
+  cursor: u32 = 0
+
+  // Null after saying why not on stderr.
+  static open(title: string, app: string, width: u32, height: u32): Window | null {
+    let window = new Window()
+    window.typed.resize(256, 0)
+    return rim_open(`${title}\0`.bytes(), `${app}\0`.bytes(), width, height) == 0 ? window : null
+  }
+
+  // Sleeps until something happens or `until`, a time, and takes it in. False once the window is closed.
+  wait(files: i32[], until: f64): bool {
+    this.got.clear()
+    this.got.resize(files.length, 0)
+    const due = min(until, this.engine.tick(now()))
+    const millis = due < Infinity ? i32(min(max(ceil(due - now()), 0), 1e9)) : -1
+    if (rim_wait(files, mut this.got, files.length, millis) < 0) return false
+    this.ready = [got != 0 for got of this.got]
+    let what: Happened = {}
+    while (rim_event(mut what) != 0) {
+      if (what.what == CLOSE) return false
+      const typed = what.what == KEY || what.what == PASTE ? this.text() : ''
+      this.engine.take(what, typed, now())
+    }
+    return true
+  }
+
+  private text(): string {
+    const size = rim_text(mut this.typed, this.typed.length)
+    if (size > this.typed.length) {
+      this.typed.resize(size, 0)
+      rim_text(mut this.typed, size)
+    }
+    return (textOf(this.typed[:size]) ?? '').clone()
+  }
+
+  // The cursor and the clipboard, as the engine wants them by now.
+  serve() {
+    if (this.engine.touch.cursor != this.cursor) {
+      this.cursor = this.engine.touch.cursor
+      rim_cursor(this.cursor)
+    }
+    if (const copied = replace(mut this.engine.touch.copied, null)) rim_copy(copied.bytes(), copied.length)
+    if (this.engine.touch.pastes) rim_paste()
+    this.engine.touch.pastes = false
+  }
+
+  // A frame, if there is anything new and the display is ready for one. If it is not, `wait` ends when it is.
+  draw(): bool {
+    return this.engine.tree.news && rim_ready() != 0 && this.engine.frame(now())
+  }
+
+  close() {
+    rim_close()
+  }
+}

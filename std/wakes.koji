@@ -92,16 +92,22 @@ export class Wakes {
     for (const { file } of this.files) files.push({ file })
     const wait = min(this.wait(now()) ?? Infinity, most)
     const some = poll(mut files, files.length, wait < Infinity ? i32(min(ceil(wait), 1e9)) : -1)
+    const got = [some > 0 && file.got != 0 for file of files]
+    this.woken(got[others.length:])
+    return [can for can of got[:others.length]]
+  }
+
+  // Which of `files` can be read, from whoever slept.
+  woken(got: bool[]) {
     this.ready = null
     this.turn += 1
     for (const i of 0..this.files.length) {
       const at = (i + this.turn) % this.files.length
-      if (some > 0 && files[others.length + at].got != 0) {
+      if (got[at]) {
         this.ready = this.files[at]
         break
       }
     }
-    return [some > 0 && file.got != 0 for file of files[:others.length]]
   }
 
   // What the app has to hear, one thing at a time.
