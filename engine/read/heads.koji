@@ -88,15 +88,21 @@ export class Heads {
   }
 
   private add(line: string, at: usize, it: Outline, name: string, mut looks: Look[]): u32 {
-    const look = readLook(it.kind, line, it.props)
-    if (look == null) return NONE
+    const read = readLook(it.kind, line, it.props)
+    if (read == null) return NONE
+    let look = read.clone()
     const element = line[at + START.length:it.props - PROPS.length - 1]
     if (kindOf(element) == null) this.complain(`<${element}>`)
+    if (element == 'svg') {
+      look.width = look.width ?? look.size
+      look.height = look.height ?? look.size
+      look.shrink = false
+    }
     const from = this.text.length
     this.text.append(line.bytes()[at:it.id])
     const id = this.text.length
     if (it.idEnd > it.id) this.text.append(line.bytes()[it.idEnd:it.end])
-    return this.keep({ kind: it.kind, leaf: it.leaf, from, id, end: this.text.length }, look.clone(), name, mut looks)
+    return this.keep({ kind: it.kind, leaf: it.leaf, from, id, end: this.text.length }, move look, name, mut looks)
   }
 
   private complain(what: string) {
